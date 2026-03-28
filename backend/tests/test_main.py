@@ -3,6 +3,7 @@ from main import app  # This imports your FastAPI app from main.py
 
 client = TestClient(app)
 
+
 def test_read_root():
     # 1. Send a request to the home page
     response = client.get("/")
