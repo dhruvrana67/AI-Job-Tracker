@@ -17,4 +17,3 @@ def test_status_endpoint():
     # If you added a /status route earlier, this tests it
     response = client.get("/status")
     assert response.status_code == 200
-    
