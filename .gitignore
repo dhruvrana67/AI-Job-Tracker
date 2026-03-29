@@ -12,3 +12,5 @@
 # IDEs
 .vscode/
 .idea/
+
+.env
