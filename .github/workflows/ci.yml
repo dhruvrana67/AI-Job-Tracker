@@ -57,4 +57,6 @@ jobs:
 
       - name: Run Tests (SCRUM-11)
         working-directory: ./backend
+        env:
+          GEMINI_API_KEY: "dummy_test_key"
         run: python -m pytest
