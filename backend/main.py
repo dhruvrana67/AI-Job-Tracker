@@ -1,23 +1,21 @@
-from fastapi.testclient import TestClient
-from main import app, GEMINI_API_KEY  # Add GEMINI_API_KEY to imports
+import os
+from dotenv import load_dotenv
+from fastapi import FastAPI
 
-client = TestClient(app)
+# Load variables from .env
+load_dotenv()
 
+app = FastAPI()
 
-def test_read_root():
-    # 1. Send a request to the home page
-    response = client.get("/")
-    # 2. Check if the status is 200 (Success)
-    assert response.status_code == 200
-    # 3. Check if the "Welcome" message is correct
-    assert response.json() == {
-        "status": "Environment Configured",
-        "api_key_loaded": bool(GEMINI_API_KEY)
-    }
+# Now you can access your key safely like this:
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 
-def test_status_endpoint():
-    # If you added a /status route earlier, this tests it
-    response = client.get("/status")
-    assert response.status_code == 200
-    
+@app.get("/")
+def read_root():
+    return {"status": "Environment Configured", "api_key_loaded": bool(GEMINI_API_KEY)}
+
+
+@app.get("/status")
+def get_status():
+    return {"status": "online", "version": "1.0.0"}
