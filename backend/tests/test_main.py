@@ -10,7 +10,7 @@ def test_read_root():
     # 2. Check if the status is 200 (Success)
     assert response.status_code == 200
     # 3. Check if the "Welcome" message is correct
-    assert response.json() == {"status": "Environment Configured", "api_key_loaded": bool(GEMINI_API_KEY)}
+    assert response.json() == {"message": "Welcome to the Team One Piece API"}
 
 
 def test_status_endpoint():
