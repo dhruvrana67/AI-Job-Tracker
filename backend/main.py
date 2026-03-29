@@ -14,6 +14,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 def read_root():
     return {"status": "Environment Configured", "api_key_loaded": bool(GEMINI_API_KEY)}
 
+
 @app.get("/status")
 def get_status():
     return {"status": "ok"}
