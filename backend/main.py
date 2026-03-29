@@ -19,3 +19,4 @@ def read_root():
 @app.get("/status")
 def get_status():
     return {"status": "online", "version": "1.0.0"}
+    
