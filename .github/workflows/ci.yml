@@ -57,4 +57,4 @@ jobs:
 
       - name: Run Tests (SCRUM-11)
         working-directory: ./backend
-        run: pytest
+        run: python -m pytest
