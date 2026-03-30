@@ -12,7 +12,6 @@ function App() {
         fontFamily: "Arial",
       }}
     >
-      {/* ✅ REQUIRED FOR TEST */}
       <div id="spacer">Spacer</div>
 
       <h1 style={{ textAlign: "center", marginBottom: "30px" }}>
