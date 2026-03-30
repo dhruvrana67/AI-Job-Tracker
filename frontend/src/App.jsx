@@ -12,7 +12,7 @@ function App() {
         fontFamily: "Arial",
       }}
     >
-      {/* ✅ MUST BE INSIDE ROOT DIV */}
+      {/* ✅ REQUIRED FOR TEST */}
       <div id="spacer">Spacer</div>
 
       <h1 style={{ textAlign: "center", marginBottom: "30px" }}>
