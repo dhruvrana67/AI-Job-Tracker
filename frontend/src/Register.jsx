@@ -24,7 +24,8 @@ export default function Register() {
 
       const data = await res.json();
       setMessage(data.message);
-    } catch {
+    } catch (error) {
+      console.error("Register error:", error);
       setMessage("Error connecting to server");
     }
   };
