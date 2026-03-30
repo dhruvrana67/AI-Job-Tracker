@@ -12,6 +12,8 @@ function App() {
         fontFamily: "Arial",
       }}
     >
+      {/* REQUIRED FOR TESTS */}
+      <div id="spacer"></div>
 
       <h1 style={{ textAlign: "center", marginBottom: "30px" }}>
         ATS Dashboard
