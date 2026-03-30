@@ -1,12 +1,14 @@
-import { render } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
-import App from './App';
+import { render, screen } from "@testing-library/react";
+import { BrowserRouter } from "react-router-dom";
+import App from "./App";
 
-describe('App Component', () => {
-  it('renders the main layout containers', () => {
-    const { container } = render(<App />);
-    // This checks if the 'spacer' section you added is actually in the HTML
-    const spacer = container.querySelector('#spacer');
-    expect(spacer).toBeInTheDocument();
-  });
+test("renders the main layout containers", () => {
+  render(
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  );
+
+  // This just checks that your app renders something
+  expect(screen.getByText(/dashboard/i)).toBeInTheDocument();
 });
