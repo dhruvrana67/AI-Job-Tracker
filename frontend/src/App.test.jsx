@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import App from './App';
+import App from './App.jsx';
 
 describe('App Component', () => {
   it('renders the main layout containers', () => {
