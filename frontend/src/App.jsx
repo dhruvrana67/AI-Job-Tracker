@@ -13,7 +13,7 @@ function App() {
       }}
     >
       {/* REQUIRED FOR TESTS */}
-      <div id="spacer"></div>
+      <div id="spacer">Spacer</div>
 
       <h1 style={{ textAlign: "center", marginBottom: "30px" }}>
         ATS Dashboard
