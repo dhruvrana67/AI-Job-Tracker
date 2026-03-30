@@ -54,5 +54,4 @@ def register(user: User):
             return {"message": "Email already exists"}
 
     users.append(user.dict())
-
     return {"message": "User registered successfully"}
