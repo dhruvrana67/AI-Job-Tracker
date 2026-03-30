@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
 export default function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -23,7 +25,14 @@ export default function Register() {
       });
 
       const data = await res.json();
+
+      if (!res.ok) {
+        setMessage(data.detail || "Registration failed");
+        return;
+      }
+
       setMessage(data.message);
+      setTimeout(() => navigate("/login"), 1000);
     } catch (error) {
       console.error(error);
       setMessage("Error connecting to server");
@@ -31,7 +40,7 @@ export default function Register() {
   };
 
   return (
-    <div style={{ marginTop: "40px" }}>
+    <div style={{ marginTop: "40px", padding: "40px" }}>
       <h2>Register</h2>
 
       <form onSubmit={handleSubmit}>
@@ -55,6 +64,10 @@ export default function Register() {
       </form>
 
       <p>{message}</p>
+
+      <p>
+        Already have an account? <Link to="/login">Login</Link>
+      </p>
     </div>
   );
 }

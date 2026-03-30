@@ -1,22 +1,37 @@
-import { Routes, Route } from "react-router-dom";
-
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useAuth } from "./context/AuthContext";
+import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import JobDetail from "./pages/JobDetail";
-import Documents from "./pages/Documents";
-import Profile from "./pages/Profile";
-import Settings from "./pages/Settings";
+import Register from "./Register";
+
+function PrivateRoute({ children }) {
+  const { token } = useAuth();
+  return token ? children : <Navigate to="/login" replace />;
+}
 
 function App() {
   return (
-    <div style={{ color: "white", padding: "40px" }}>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/job/:id" element={<JobDetail />} />
-        <Route path="/documents" element={<Documents />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/settings" element={<Settings />} />
-      </Routes>
-    </div>
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route
+        path="/"
+        element={
+          <PrivateRoute>
+            <Dashboard />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/job/:id"
+        element={
+          <PrivateRoute>
+            <JobDetail />
+          </PrivateRoute>
+        }
+      />
+    </Routes>
   );
 }
 
