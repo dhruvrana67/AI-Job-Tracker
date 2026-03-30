@@ -1,22 +1,18 @@
+import { useEffect, useState } from "react";
 import JobCard from "./JobCard";
 
-const jobs = [
-  { id: 1, title: "Software Engineer", company: "Google", location: "NYC" },
-  { id: 2, title: "Frontend Developer", company: "Meta", location: "Remote" },
-  { id: 3, title: "Backend Engineer", company: "Amazon", location: "Seattle" },
-];
-
 export default function JobList() {
+  const [jobs, setJobs] = useState([]);
+
+  useEffect(() => {
+    fetch("http://127.0.0.1:8000/jobs")
+      .then((res) => res.json())
+      .then((data) => setJobs(data))
+      .catch((err) => console.error(err));
+  }, []);
+
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "20px",
-        maxWidth: "600px",
-        margin: "0 auto",
-      }}
-    >
+    <div>
       {jobs.map((job) => (
         <JobCard key={job.id} job={job} />
       ))}
