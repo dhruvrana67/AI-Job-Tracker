@@ -1,16 +1,13 @@
-import os
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
-
-
-load_dotenv()
-
+from typing import List
 
 app = FastAPI()
 
-
+# =========================
+# 🌐 CORS (frontend access)
+# =========================
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -19,40 +16,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# =========================
+# 📦 MODELS
+# =========================
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+class Job(BaseModel):
+    id: int
+    title: str
+    company: str
+    location: str
+    user_email: str  # links job to user
 
+# =========================
+# 🧠 IN-MEMORY STORAGE
+# =========================
+
+jobs_db: List[Job] = []
+
+# =========================
+# 🚀 ROUTES
+# =========================
 
 @app.get("/")
-def read_root():
+def root():
+    return {"message": "Job API running"}
+
+# ✅ CREATE JOB
+@app.post("/jobs")
+def create_job(job: Job):
+    jobs_db.append(job)
     return {
-        "status": "Environment Configured",
-        "api_key_loaded": bool(GEMINI_API_KEY),
+        "message": "Job created successfully",
+        "job": job
     }
 
+# ✅ GET ALL JOBS
+@app.get("/jobs")
+def get_jobs():
+    return jobs_db
 
-@app.get("/status")
-def get_status():
-    return {"status": "ok"}
-
-
-users = []
-
-
-class User(BaseModel):
-    email: str
-    password: str
-
-
-@app.post("/register")
-def register(user: User):
-    if not user.email or not user.password:
-        return {"message": "Email and password required"}
-
-    for u in users:
-        if u["email"] == user.email:
-            return {"message": "Email already exists"}
-
-    users.append(user.dict())
-    return {"message": "User registered successfully"}
-    
+# ✅ GET JOBS BY USER
+@app.get("/jobs/user/{email}")
+def get_jobs_by_user(email: str):
+    return [job for job in jobs_db if job.user_email == email]
