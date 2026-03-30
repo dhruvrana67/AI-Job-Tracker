@@ -1,3 +1,5 @@
+print("🚀 THIS IS THE REAL BACKEND FILE")
+
 from fastapi import FastAPI
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +27,9 @@ class Job(BaseModel):
     title: str
     company: str
     location: str
-    user_email: str  # links job to user
+    user_email: str
+    stage: str
+    activity_date: str
 
 # =========================
 # 🧠 IN-MEMORY STORAGE
@@ -47,15 +51,15 @@ def create_job(job: Job):
     jobs_db.append(job)
     return {
         "message": "Job created successfully",
-        "job": job
+        "job": job.dict()   # ensures all fields return cleanly
     }
 
 # ✅ GET ALL JOBS
 @app.get("/jobs")
 def get_jobs():
-    return jobs_db
+    return [job.dict() for job in jobs_db]
 
 # ✅ GET JOBS BY USER
 @app.get("/jobs/user/{email}")
 def get_jobs_by_user(email: str):
-    return [job for job in jobs_db if job.user_email == email]
+    return [job.dict() for job in jobs_db if job.user_email == email]
