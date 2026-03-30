@@ -1,13 +1,14 @@
 import { useState } from "react";
+import { useAuth } from "../context/AuthContext";
 
 export default function JobForm({ onJobCreated }) {
+  const { token } = useAuth();
   const [form, setForm] = useState({
     title: "",
     company: "",
     location: "",
     stage: "",
     activity_date: "",
-    user_email: "test@gmail.com", // hardcoded for now
   });
 
   const handleChange = (e) => {
@@ -21,7 +22,8 @@ export default function JobForm({ onJobCreated }) {
     e.preventDefault();
 
     const newJob = {
-      id: Date.now(), // simple unique ID
+      id: Date.now(),
+      user_email: "",
       ...form,
     };
 
@@ -30,20 +32,19 @@ export default function JobForm({ onJobCreated }) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(newJob),
       });
 
-      onJobCreated(newJob); // update UI immediately
+      onJobCreated(newJob);
 
-      // reset form
       setForm({
         title: "",
         company: "",
         location: "",
         stage: "",
         activity_date: "",
-        user_email: "test@gmail.com",
       });
     } catch (err) {
       console.error(err);
