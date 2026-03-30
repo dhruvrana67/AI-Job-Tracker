@@ -12,7 +12,7 @@ function App() {
         fontFamily: "Arial",
       }}
     >
-      <div id="spacer">Spacer</div>
+      <div id="spacer">Spacer Fix</div>
 
       <h1 style={{ textAlign: "center", marginBottom: "30px" }}>
         ATS Dashboard
