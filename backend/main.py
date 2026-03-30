@@ -1,9 +1,9 @@
-print("🚀 THIS IS THE REAL BACKEND FILE")
-
 from fastapi import FastAPI
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List
+
+print("🚀 THIS IS THE REAL BACKEND FILE")
 
 app = FastAPI()
 
@@ -18,10 +18,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 # =========================
 # 📦 MODELS
 # =========================
-
 class Job(BaseModel):
     id: int
     title: str
@@ -31,19 +31,20 @@ class Job(BaseModel):
     stage: str
     activity_date: str
 
+
 # =========================
 # 🧠 IN-MEMORY STORAGE
 # =========================
-
 jobs_db: List[Job] = []
+
 
 # =========================
 # 🚀 ROUTES
 # =========================
-
 @app.get("/")
 def root():
     return {"message": "Job API running"}
+
 
 # ✅ CREATE JOB
 @app.post("/jobs")
@@ -54,10 +55,12 @@ def create_job(job: Job):
         "job": job.dict()   # ensures all fields return cleanly
     }
 
+
 # ✅ GET ALL JOBS
 @app.get("/jobs")
 def get_jobs():
     return [job.dict() for job in jobs_db]
+
 
 # ✅ GET JOBS BY USER
 @app.get("/jobs/user/{email}")
