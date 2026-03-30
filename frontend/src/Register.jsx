@@ -1,5 +1,5 @@
 import { useState } from "react";
-// force update
+
 export default function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,7 +25,7 @@ export default function Register() {
       const data = await res.json();
       setMessage(data.message);
     } catch (error) {
-      console.error("Register error:", error);
+      console.error(error);
       setMessage("Error connecting to server");
     }
   };
