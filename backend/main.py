@@ -7,7 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
+
 app = FastAPI()
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -16,6 +18,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
