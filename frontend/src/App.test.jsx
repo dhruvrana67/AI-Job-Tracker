@@ -1,11 +1,10 @@
-import { render } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'; // Add afterEach
+import { render, waitFor } from '@testing-library/react'; // 1. Add waitFor here
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 
 describe('App Component', () => {
   beforeEach(() => {
-    // vi.stubGlobal replaces the fetch function without using the 'global' keyword
     vi.stubGlobal('fetch', vi.fn(() =>
       Promise.resolve({
         ok: true,
@@ -15,7 +14,6 @@ describe('App Component', () => {
   });
 
   afterEach(() => {
-    // This cleans up the fake fetch after the test is done
     vi.unstubAllGlobals();
   });
 
@@ -26,7 +24,10 @@ describe('App Component', () => {
       </MemoryRouter>
     );
 
-    const spacer = container.querySelector('#spacer');
-    expect(spacer).toBeInTheDocument();
+    // 2. Use waitFor to give the fetch time to resolve and the UI to update
+    await waitFor(() => {
+      const spacer = container.querySelector('#spacer');
+      expect(spacer).toBeInTheDocument();
+    });
   });
 });
