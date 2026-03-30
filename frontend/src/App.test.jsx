@@ -1,5 +1,5 @@
-import { render, waitFor } from '@testing-library/react'; // 1. Add waitFor here
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react'; // Ensure waitFor is imported
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 
@@ -24,8 +24,13 @@ describe('App Component', () => {
       </MemoryRouter>
     );
 
-    // 2. Use waitFor to give the fetch time to resolve and the UI to update
+    // waitFor keeps retrying the assertions inside until they pass or timeout
     await waitFor(() => {
+      // Check for the text
+      const heading = screen.getByText(/Dashboard \/ Job Board/i);
+      expect(heading).toBeInTheDocument();
+
+      // Check for the spacer ID
       const spacer = container.querySelector('#spacer');
       expect(spacer).toBeInTheDocument();
     });
