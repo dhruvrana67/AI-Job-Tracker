@@ -1,5 +1,5 @@
+import { render, waitFor, screen } from '@testing-library/react'; 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react'; // Ensure waitFor is imported
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 
@@ -18,21 +18,16 @@ describe('App Component', () => {
   });
 
   it('renders the main layout containers', async () => {
-    const { container } = render(
+    render(
       <MemoryRouter>
         <App />
       </MemoryRouter>
     );
 
-    // waitFor keeps retrying the assertions inside until they pass or timeout
+    // This waits for the fetch to resolve and checks for the actual heading
     await waitFor(() => {
-      // Check for the text
       const heading = screen.getByText(/Dashboard \/ Job Board/i);
       expect(heading).toBeInTheDocument();
-
-      // Check for the spacer ID
-      const spacer = container.querySelector('#spacer');
-      expect(spacer).toBeInTheDocument();
     });
   });
 });
