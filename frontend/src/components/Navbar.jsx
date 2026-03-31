@@ -32,6 +32,7 @@ export default function Navbar() {
           JobTracker
         </Link>
         <Link to="/" style={{ color: "#ccc", textDecoration: "none" }}>Dashboard</Link>
+        <Link to="/browse" style={{ color: "#ccc", textDecoration: "none" }}>Browse Jobs</Link>
         <Link to="/profile" style={{ color: "#ccc", textDecoration: "none" }}>Profile</Link>
         <Link to="/settings" style={{ color: "#ccc", textDecoration: "none" }}>Settings</Link>
       </div>
