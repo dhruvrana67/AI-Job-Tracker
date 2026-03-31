@@ -254,7 +254,9 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
 @app.put("/jobs/{job_id}")
 def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
     for i, job in enumerate(jobs):
-        if job.id == job_id and job.user_email == current_user:
+        if job.id == job_id:
+            if job.user_email != current_user:
+                raise HTTPException(status_code=403, detail="Access forbidden")
             jobs[i] = updated.model_copy(update={"user_email": current_user})
             return {"message": "Job updated successfully", "job": jobs[i]}
     raise HTTPException(status_code=404, detail="Job not found")
