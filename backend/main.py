@@ -219,7 +219,8 @@ def change_password(
     current_user: str = Depends(get_current_user)
 ):
     result = supabase.table("users").select("*").eq("email", current_user).execute()
-    if not result.data or not pwd_context.verify(body.current_password, result.data[0]["hashed_password"]):
+    stored = result.data[0] if result.data else None
+    if not stored or not pwd_context.verify(body.current_password, stored["hashed_password"]):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     supabase.table("users").update(
         {"hashed_password": pwd_context.hash(body.new_password)}
