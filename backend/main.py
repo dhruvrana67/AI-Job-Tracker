@@ -251,6 +251,16 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     return {"message": "Job created successfully", "job": job_with_user}
 
 
+@app.get("/jobs/{job_id}")
+def get_job(job_id: int, current_user: str = Depends(get_current_user)):
+    for job in jobs:
+        if job.id == job_id:
+            if job.user_email != current_user:
+                raise HTTPException(status_code=403, detail="Access forbidden")
+            return job
+    raise HTTPException(status_code=404, detail="Job not found")
+
+
 @app.put("/jobs/{job_id}")
 def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
     for i, job in enumerate(jobs):

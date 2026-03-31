@@ -11,14 +11,17 @@ export default function JobDetail() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/jobs", {
+    fetch(`http://127.0.0.1:8000/jobs/${id}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((res) => res.json())
-      .then((data) => {
-        const job = data.find((j) => String(j.id) === id);
-        if (job) setForm(job);
-        else setError("Job not found");
+      .then(async (res) => {
+        if (res.status === 403) {
+          setError("Access denied: you do not own this job (403 Forbidden)");
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok) { setError("Job not found"); return; }
+        setForm(data);
       })
       .catch(() => setError("Failed to load job"));
   }, [id, token]);
@@ -36,6 +39,10 @@ export default function JobDetail() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(form),
       });
+      if (res.status === 403) {
+        setError("Access denied: you do not own this job (403 Forbidden)");
+        return;
+      }
       if (!res.ok) throw new Error();
       setSaved(true);
     } catch {
