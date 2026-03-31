@@ -53,6 +53,20 @@ class UserInDB(BaseModel):
 jobs: List[Job] = []
 users_db: dict = {}
 reset_tokens: dict = {}
+profiles_db: dict = {}
+
+
+class ProfileUpdate(BaseModel):
+    name: str = ""
+    bio: str = ""
+    location: str = ""
+    phone: str = ""
+    linkedin: str = ""
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class PasswordResetRequest(BaseModel):
@@ -138,6 +152,32 @@ def logout(_current_user: str = Depends(get_current_user)):
     return {"message": "Logged out successfully"}
 
 
+@app.post("/settings/password")
+def change_password(
+    body: PasswordChangeRequest,
+    current_user: str = Depends(get_current_user)
+):
+    stored = users_db.get(current_user)
+    if not stored or not pwd_context.verify(body.current_password, stored.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    users_db[current_user] = UserInDB(
+        email=current_user,
+        hashed_password=pwd_context.hash(body.new_password)
+    )
+    return {"message": "Password updated successfully"}
+
+
+@app.get("/profile")
+def get_profile(current_user: str = Depends(get_current_user)):
+    return profiles_db.get(current_user, {})
+
+
+@app.post("/profile")
+def update_profile(profile: ProfileUpdate, current_user: str = Depends(get_current_user)):
+    profiles_db[current_user] = profile.model_dump()
+    return {"message": "Profile updated successfully"}
+
+
 @app.get("/jobs")
 def get_jobs(current_user: str = Depends(get_current_user)):
     return [job for job in jobs if job.user_email == current_user]
@@ -148,3 +188,12 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     job_with_user = job.model_copy(update={"user_email": current_user})
     jobs.append(job_with_user)
     return {"message": "Job created successfully", "job": job_with_user}
+
+
+@app.put("/jobs/{job_id}")
+def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
+    for i, job in enumerate(jobs):
+        if job.id == job_id and job.user_email == current_user:
+            jobs[i] = updated.model_copy(update={"user_email": current_user})
+            return {"message": "Job updated successfully", "job": jobs[i]}
+    raise HTTPException(status_code=404, detail="Job not found")
