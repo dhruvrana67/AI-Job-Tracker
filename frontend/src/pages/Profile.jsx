@@ -23,7 +23,7 @@ export default function Profile() {
       .catch(() => {});
   }, [token]);
 
-  const filledFields = BASELINE_FIELDS.filter((f) => profile[f].trim() !== "");
+  const filledFields = BASELINE_FIELDS.filter((f) => (profile[f] || "").trim() !== "");
   const completion = Math.round((filledFields.length / BASELINE_FIELDS.length) * 100);
 
   const handleChange = (e) => {
