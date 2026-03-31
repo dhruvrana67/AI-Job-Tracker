@@ -35,17 +35,18 @@ def test_user_b_cannot_modify_user_a_job():
     token_a = client.post("/login", json={
         "email": "usera@test.com", "password": "PasswordA1"
     }).json()["access_token"]
-    client.post("/jobs", json={
-        "id": 9999, "title": "A Job", "company": "A",
+    create_resp = client.post("/jobs", json={
+        "title": "A Job", "company": "A",
         "location": "NYC", "user_email": "", "stage": "Applied",
         "activity_date": "2024-01-01"
     }, headers={"Authorization": f"Bearer {token_a}"})
+    job_id = create_resp.json()["job"]["id"]
 
     token_b = client.post("/login", json={
         "email": "userb@test.com", "password": "PasswordB1"
     }).json()["access_token"]
-    res = client.put("/jobs/9999", json={
-        "id": 9999, "title": "Hacked", "company": "B",
+    res = client.put(f"/jobs/{job_id}", json={
+        "title": "Hacked", "company": "B",
         "location": "NYC", "user_email": "", "stage": "Applied",
         "activity_date": "2024-01-01"
     }, headers={"Authorization": f"Bearer {token_b}"})

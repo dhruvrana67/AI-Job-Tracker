@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone
-from typing import List
+from typing import List, Optional
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
@@ -9,12 +9,17 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel
+from supabase import create_client, Client
 
 load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 hours
+
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 app = FastAPI()
 
@@ -31,7 +36,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
 
 class Job(BaseModel):
-    id: int
+    id: Optional[int] = None
     title: str
     company: str
     location: str
@@ -55,15 +60,30 @@ class UserCreate(BaseModel):
     password: str
 
 
-class UserInDB(BaseModel):
+class ProfileUpdate(BaseModel):
+    name: str = ""
+    bio: str = ""
+    location: str = ""
+    phone: str = ""
+    linkedin: str = ""
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class PasswordResetRequest(BaseModel):
     email: str
-    hashed_password: str
 
 
-jobs: List[Job] = []
-users_db: dict = {}
+class PasswordReset(BaseModel):
+    token: str
+    new_password: str
+
+
+# In-memory store for short-lived reset tokens (15-minute expiry, no need to persist)
 reset_tokens: dict = {}
-profiles_db: dict = {}
 
 job_postings: List[JobPosting] = [
     JobPosting(
@@ -117,28 +137,6 @@ job_postings: List[JobPosting] = [
 ]
 
 
-class ProfileUpdate(BaseModel):
-    name: str = ""
-    bio: str = ""
-    location: str = ""
-    phone: str = ""
-    linkedin: str = ""
-
-
-class PasswordChangeRequest(BaseModel):
-    current_password: str
-    new_password: str
-
-
-class PasswordResetRequest(BaseModel):
-    email: str
-
-
-class PasswordReset(BaseModel):
-    token: str
-    new_password: str
-
-
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -157,17 +155,18 @@ def root():
 
 @app.post("/register")
 def register(user: UserCreate):
-    if user.email in users_db:
+    result = supabase.table("users").select("email").eq("email", user.email).execute()
+    if result.data:
         raise HTTPException(status_code=400, detail="Email already registered")
     hashed = pwd_context.hash(user.password)
-    users_db[user.email] = UserInDB(email=user.email, hashed_password=hashed)
+    supabase.table("users").insert({"email": user.email, "hashed_password": hashed}).execute()
     return {"message": "User registered successfully"}
 
 
 @app.post("/login")
 def login(user: UserCreate):
-    stored = users_db.get(user.email)
-    if not stored or not pwd_context.verify(user.password, stored.hashed_password):
+    result = supabase.table("users").select("*").eq("email", user.email).execute()
+    if not result.data or not pwd_context.verify(user.password, result.data[0]["hashed_password"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     token = jwt.encode(
@@ -178,7 +177,8 @@ def login(user: UserCreate):
 
 @app.post("/forgot-password")
 def forgot_password(body: PasswordResetRequest):
-    if body.email not in users_db:
+    result = supabase.table("users").select("email").eq("email", body.email).execute()
+    if not result.data:
         raise HTTPException(status_code=404, detail="Email not found")
     expire = datetime.now(timezone.utc) + timedelta(minutes=15)
     token = jwt.encode(
@@ -201,9 +201,9 @@ def reset_password(body: PasswordReset):
         email = payload.get("sub")
     except JWTError:
         raise HTTPException(status_code=400, detail="Invalid or expired token")
-    users_db[email] = UserInDB(
-        email=email, hashed_password=pwd_context.hash(body.new_password)
-    )
+    supabase.table("users").update(
+        {"hashed_password": pwd_context.hash(body.new_password)}
+    ).eq("email", email).execute()
     del reset_tokens[body.token]
     return {"message": "Password reset successfully"}
 
@@ -218,58 +218,70 @@ def change_password(
     body: PasswordChangeRequest,
     current_user: str = Depends(get_current_user)
 ):
-    stored = users_db.get(current_user)
-    if not stored or not pwd_context.verify(body.current_password, stored.hashed_password):
+    result = supabase.table("users").select("*").eq("email", current_user).execute()
+    stored = result.data[0] if result.data else None
+    if not stored or not pwd_context.verify(body.current_password, stored["hashed_password"]):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
-    users_db[current_user] = UserInDB(
-        email=current_user,
-        hashed_password=pwd_context.hash(body.new_password)
-    )
+    supabase.table("users").update(
+        {"hashed_password": pwd_context.hash(body.new_password)}
+    ).eq("email", current_user).execute()
     return {"message": "Password updated successfully"}
 
 
 @app.get("/profile")
 def get_profile(current_user: str = Depends(get_current_user)):
-    return profiles_db.get(current_user, {})
+    result = supabase.table("profiles").select("*").eq("user_email", current_user).execute()
+    if not result.data:
+        return {}
+    row = result.data[0]
+    row.pop("user_email", None)
+    return row
 
 
 @app.post("/profile")
 def update_profile(profile: ProfileUpdate, current_user: str = Depends(get_current_user)):
-    profiles_db[current_user] = profile.model_dump()
+    data = profile.model_dump()
+    data["user_email"] = current_user
+    supabase.table("profiles").upsert(data, on_conflict="user_email").execute()
     return {"message": "Profile updated successfully"}
 
 
 @app.get("/jobs")
 def get_jobs(current_user: str = Depends(get_current_user)):
-    return [job for job in jobs if job.user_email == current_user]
+    result = supabase.table("jobs").select("*").eq("user_email", current_user).execute()
+    return result.data
 
 
 @app.post("/jobs")
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
-    job_with_user = job.model_copy(update={"user_email": current_user})
-    jobs.append(job_with_user)
-    return {"message": "Job created successfully", "job": job_with_user}
+    data = job.model_dump(exclude={"id"})
+    data["user_email"] = current_user
+    result = supabase.table("jobs").insert(data).execute()
+    return {"message": "Job created successfully", "job": result.data[0]}
 
 
 @app.get("/jobs/{job_id}")
 def get_job(job_id: int, current_user: str = Depends(get_current_user)):
-    for job in jobs:
-        if job.id == job_id:
-            if job.user_email != current_user:
-                raise HTTPException(status_code=403, detail="Access forbidden")
-            return job
-    raise HTTPException(status_code=404, detail="Job not found")
+    result = supabase.table("jobs").select("*").eq("id", job_id).execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = result.data[0]
+    if job["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+    return job
 
 
 @app.put("/jobs/{job_id}")
 def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
-    for i, job in enumerate(jobs):
-        if job.id == job_id:
-            if job.user_email != current_user:
-                raise HTTPException(status_code=403, detail="Access forbidden")
-            jobs[i] = updated.model_copy(update={"user_email": current_user})
-            return {"message": "Job updated successfully", "job": jobs[i]}
-    raise HTTPException(status_code=404, detail="Job not found")
+    result = supabase.table("jobs").select("user_email").eq("id", job_id).execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if result.data[0]["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+    data = updated.model_dump(exclude={"id"})
+    data["user_email"] = current_user
+    update_result = supabase.table("jobs").update(data).eq("id", job_id).execute()
+    return {"message": "Job updated successfully", "job": update_result.data[0]}
 
 
 @app.get("/postings")
@@ -279,25 +291,22 @@ def get_postings(_current_user: str = Depends(get_current_user)):
 
 @app.post("/postings/{posting_id}/apply")
 def apply_to_posting(posting_id: int, current_user: str = Depends(get_current_user)):
+    from datetime import date
     posting = next((p for p in job_postings if p.id == posting_id), None)
     if not posting:
         raise HTTPException(status_code=404, detail="Job posting not found")
-    already_applied = any(
-        j.user_email == current_user and j.title == posting.title
-        and j.company == posting.company
-        for j in jobs
-    )
-    if already_applied:
+    already_applied = supabase.table("jobs").select("id").eq("user_email", current_user).eq(
+        "title", posting.title
+    ).eq("company", posting.company).execute()
+    if already_applied.data:
         raise HTTPException(status_code=400, detail="Already applied to this job")
-    from datetime import date
-    new_job = Job(
-        id=int(str(posting_id) + str(len(jobs))),
-        title=posting.title,
-        company=posting.company,
-        location=posting.location,
-        user_email=current_user,
-        stage="Applied",
-        activity_date=date.today().isoformat(),
-    )
-    jobs.append(new_job)
-    return {"message": "Applied successfully", "job": new_job}
+    new_job = {
+        "title": posting.title,
+        "company": posting.company,
+        "location": posting.location,
+        "user_email": current_user,
+        "stage": "Applied",
+        "activity_date": date.today().isoformat(),
+    }
+    result = supabase.table("jobs").insert(new_job).execute()
+    return {"message": "Applied successfully", "job": result.data[0]}

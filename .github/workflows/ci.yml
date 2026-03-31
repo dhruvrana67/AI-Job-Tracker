@@ -59,4 +59,7 @@ jobs:
         working-directory: ./backend
         env:
           GEMINI_API_KEY: "dummy_test_key"
+          SUPABASE_URL: "https://dummy.supabase.co"
+          SUPABASE_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.AbCdEfGhIjKlMnOpQrStUvWxYz"
+          SECRET_KEY: "dummy_secret_key_for_tests"
         run: python -m pytest

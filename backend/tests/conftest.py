@@ -1,0 +1,123 @@
+import pytest
+from unittest.mock import patch
+
+
+class FakeResult:
+    def __init__(self, data, count=None):
+        self.data = data
+        self.count = count
+
+
+class FakeQuery:
+    def __init__(self, table_name, store, job_counter):
+        self._table = table_name
+        self._store = store
+        self._job_counter = job_counter
+        self._op = None
+        self._data = None
+        self._filters = {}
+
+    def select(self, *args, **kwargs):
+        self._op = "select"
+        return self
+
+    def insert(self, data):
+        self._op = "insert"
+        self._data = data
+        return self
+
+    def update(self, data):
+        self._op = "update"
+        self._data = data
+        return self
+
+    def delete(self):
+        self._op = "delete"
+        return self
+
+    def upsert(self, data, on_conflict=None):
+        self._op = "upsert"
+        self._data = data
+        return self
+
+    def eq(self, col, val):
+        self._filters[col] = val
+        return self
+
+    def limit(self, n):
+        return self
+
+    def _matching(self):
+        rows = list(self._store.values())
+        for col, val in self._filters.items():
+            rows = [r for r in rows if r.get(col) == val]
+        return rows
+
+    def execute(self):
+        if self._op == "select":
+            return FakeResult(self._matching())
+
+        if self._op == "insert":
+            data = dict(self._data)
+            if self._table == "jobs":
+                self._job_counter[0] += 1
+                data["id"] = self._job_counter[0]
+                self._store[data["id"]] = data
+            elif self._table == "users":
+                self._store[data["email"]] = data
+            elif self._table == "profiles":
+                self._store[data["user_email"]] = data
+            return FakeResult([data])
+
+        if self._op == "update":
+            updated = []
+            for row in self._matching():
+                row.update(self._data)
+                updated.append(row)
+            return FakeResult(updated)
+
+        if self._op == "delete":
+            for row in self._matching():
+                pk = row.get("email") or row.get("user_email") or row.get("id")
+                self._store.pop(pk, None)
+            return FakeResult([])
+
+        if self._op == "upsert":
+            data = dict(self._data)
+            if self._table == "profiles":
+                self._store[data["user_email"]] = data
+            return FakeResult([data])
+
+        return FakeResult([])
+
+
+class FakeSupabase:
+    def __init__(self):
+        self._users = {}
+        self._profiles = {}
+        self._jobs = {}
+        self._job_counter = [0]
+
+    def table(self, name):
+        stores = {
+            "users": self._users,
+            "profiles": self._profiles,
+            "jobs": self._jobs,
+        }
+        return FakeQuery(name, stores[name], self._job_counter)
+
+    def reset(self):
+        self._users.clear()
+        self._profiles.clear()
+        self._jobs.clear()
+        self._job_counter[0] = 0
+
+
+_fake_supabase = FakeSupabase()
+
+
+@pytest.fixture(autouse=True)
+def mock_supabase():
+    _fake_supabase.reset()
+    with patch("main.supabase", _fake_supabase):
+        yield _fake_supabase
