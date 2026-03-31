@@ -168,3 +168,12 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     job_with_user = job.model_copy(update={"user_email": current_user})
     jobs.append(job_with_user)
     return {"message": "Job created successfully", "job": job_with_user}
+
+
+@app.put("/jobs/{job_id}")
+def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
+    for i, job in enumerate(jobs):
+        if job.id == job_id and job.user_email == current_user:
+            jobs[i] = updated.model_copy(update={"user_email": current_user})
+            return {"message": "Job updated successfully", "job": jobs[i]}
+    raise HTTPException(status_code=404, detail="Job not found")
