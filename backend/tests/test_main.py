@@ -29,7 +29,6 @@ def test_user_can_only_see_own_jobs():
     client.post("/register", json={"email": "user1@test.com", "password": "Password1"})
     client.post("/register", json={"email": "user2@test.com", "password": "Password2"})
 
-
     token1 = client.post("/login", json={
         "email": "user1@test.com", "password": "Password1"
     }).json()["access_token"]
@@ -39,7 +38,6 @@ def test_user_can_only_see_own_jobs():
         "location": "NYC", "user_email": "", "stage": "Applied",
         "activity_date": "2024-01-01"
     }, headers=headers1)
-
 
     token2 = client.post("/login", json={
         "email": "user2@test.com", "password": "Password2"
