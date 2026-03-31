@@ -55,4 +55,4 @@ def register(user: User):
 
     users.append(user.dict())
     return {"message": "User registered successfully"}
-    
+
