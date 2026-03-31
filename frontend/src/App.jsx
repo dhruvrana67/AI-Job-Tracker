@@ -6,6 +6,7 @@ import JobDetail from "./pages/JobDetail";
 import Register from "./Register";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
+import Profile from "./pages/Profile";
 
 function PrivateRoute({ children }) {
   const { token } = useAuth();
@@ -37,6 +38,14 @@ function App() {
         element={
           <PrivateRoute>
             <JobDetail />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <PrivateRoute>
+            <Profile />
           </PrivateRoute>
         }
       />
