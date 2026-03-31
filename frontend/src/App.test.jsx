@@ -7,16 +7,20 @@ import App from './App';
 
 describe('App Component', () => {
   beforeEach(() => {
-    // 1. Mock localStorage BEFORE trying to use it
-    vi.stubGlobal('localStorage', {
-      setItem: vi.fn(),
-      getItem: vi.fn(),
-      removeItem: vi.fn(),
-      clear: vi.fn()
-    });
-  }); // <-- Added missing closing tags here
+    // Set the token using the jsdom environment's real localStorage
+    localStorage.setItem('token', 'fake-test-token');
+    
+    // Mock the fetch request to prevent real network calls during testing
+    vi.stubGlobal('fetch', vi.fn(() => 
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve([])
+      })
+    ));
+  });
 
   afterEach(() => {
+    // Clean up the environment after the test runs
     localStorage.removeItem('token');
     vi.unstubAllGlobals();
   });
