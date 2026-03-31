@@ -52,6 +52,16 @@ class UserInDB(BaseModel):
 
 jobs: List[Job] = []
 users_db: dict = {}
+reset_tokens: dict = {}
+
+
+class PasswordResetRequest(BaseModel):
+    email: str
+
+
+class PasswordReset(BaseModel):
+    token: str
+    new_password: str
 
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
@@ -89,6 +99,43 @@ def login(user: UserCreate):
         {"sub": user.email, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM
     )
     return {"access_token": token, "token_type": "bearer"}
+
+
+@app.post("/forgot-password")
+def forgot_password(body: PasswordResetRequest):
+    if body.email not in users_db:
+        raise HTTPException(status_code=404, detail="Email not found")
+    expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    token = jwt.encode(
+        {"sub": body.email, "exp": expire, "type": "reset"},
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+    reset_tokens[token] = body.email
+    return {"message": "Password reset token generated", "reset_token": token}
+
+
+@app.post("/reset-password")
+def reset_password(body: PasswordReset):
+    if body.token not in reset_tokens:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+    try:
+        payload = jwt.decode(body.token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("type") != "reset":
+            raise HTTPException(status_code=400, detail="Invalid token type")
+        email = payload.get("sub")
+    except JWTError:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+    users_db[email] = UserInDB(
+        email=email, hashed_password=pwd_context.hash(body.new_password)
+    )
+    del reset_tokens[body.token]
+    return {"message": "Password reset successfully"}
+
+
+@app.post("/logout")
+def logout(_current_user: str = Depends(get_current_user)):
+    return {"message": "Logged out successfully"}
 
 
 @app.get("/jobs")
