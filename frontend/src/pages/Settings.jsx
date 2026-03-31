@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import { useNavigate } from "react-router-dom";
 
 export default function Settings() {
   const { token, logout } = useAuth();
+  const { darkMode, setDarkMode } = useTheme();
   const navigate = useNavigate();
 
   const [passwords, setPasswords] = useState({ current: "", newPass: "", confirm: "" });
   const [pwMessage, setPwMessage] = useState("");
 
-  const [prefs, setPrefs] = useState({ emailNotifications: true, darkMode: false });
+  const [emailNotifications, setEmailNotifications] = useState(true);
   const [prefMessage, setPrefMessage] = useState("");
 
   const handlePasswordChange = async (e) => {
@@ -93,8 +95,8 @@ export default function Settings() {
           <label>
             <input
               type="checkbox"
-              checked={prefs.emailNotifications}
-              onChange={(e) => setPrefs({ ...prefs, emailNotifications: e.target.checked })}
+              checked={emailNotifications}
+              onChange={(e) => setEmailNotifications(e.target.checked)}
               style={{ marginRight: "8px" }}
             />
             Email Notifications
@@ -102,8 +104,8 @@ export default function Settings() {
           <label>
             <input
               type="checkbox"
-              checked={prefs.darkMode}
-              onChange={(e) => setPrefs({ ...prefs, darkMode: e.target.checked })}
+              checked={darkMode}
+              onChange={(e) => setDarkMode(e.target.checked)}
               style={{ marginRight: "8px" }}
             />
             Dark Mode
