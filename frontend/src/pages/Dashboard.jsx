@@ -5,14 +5,10 @@ import { useState } from "react";
 export default function Dashboard() {
   const [refresh, setRefresh] = useState(false);
 
-  const handleNewJob = () => {
-    setRefresh(!refresh);
-  };
-
   return (
-    <div style={{ padding: "40px" }}>
-      <h1>Dashboard / Job Board</h1>
-      <JobForm onJobCreated={handleNewJob} />
+    <div className="page">
+      <h1>My Jobs</h1>
+      <JobForm onJobCreated={() => setRefresh(!refresh)} />
       <JobList refresh={refresh} />
     </div>
   );

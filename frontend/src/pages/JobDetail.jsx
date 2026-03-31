@@ -33,10 +33,7 @@ export default function JobDetail() {
     try {
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error();
@@ -46,26 +43,28 @@ export default function JobDetail() {
     }
   };
 
-  if (error) return <div style={{ padding: "40px" }}><p>{error}</p></div>;
-  if (!form) return <div style={{ padding: "40px" }}><p>Loading...</p></div>;
+  if (error) return <div className="page"><p className="msg-error">{error}</p></div>;
+  if (!form) return <div className="page"><p style={{ color: "var(--text-muted)" }}>Loading...</p></div>;
 
   return (
-    <div style={{ padding: "40px" }}>
-      <button onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
+    <div className="page">
+      <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
         &larr; Back
       </button>
       <h1>Edit Job</h1>
 
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px", maxWidth: "400px" }}>
-        <input name="title" placeholder="Job Title" value={form.title} onChange={handleChange} />
-        <input name="company" placeholder="Company" value={form.company} onChange={handleChange} />
-        <input name="location" placeholder="Location" value={form.location} onChange={handleChange} />
-        <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
-        <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
-        <button type="submit" style={{ width: "120px" }}>Save Changes</button>
-      </form>
-
-      {saved && <p style={{ color: "#4caf50", marginTop: "12px" }}>Job saved!</p>}
+      <div className="card">
+        <form onSubmit={handleSubmit} className="form-group">
+          <input name="title" placeholder="Job Title" value={form.title} onChange={handleChange} />
+          <input name="company" placeholder="Company" value={form.company} onChange={handleChange} />
+          <input name="location" placeholder="Location" value={form.location} onChange={handleChange} />
+          <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
+          <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
+          <button type="submit" style={{ width: "140px" }}>Save Changes</button>
+        </form>
+        {saved && <p className="msg-success">Job saved!</p>}
+        {error && <p className="msg-error">{error}</p>}
+      </div>
     </div>
   );
 }

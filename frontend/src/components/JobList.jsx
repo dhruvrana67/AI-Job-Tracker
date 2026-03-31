@@ -16,9 +16,9 @@ export default function JobList({ refresh }) {
   }, [refresh, token]);
 
   return (
-    <div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
       {jobs.length === 0 ? (
-        <p style={{ opacity: 0.6 }}>No jobs yet.</p>
+        <p style={{ color: "var(--text-muted)" }}>No jobs yet. Add one above or browse job postings.</p>
       ) : (
         jobs.map((job) => <JobCard key={job.id} job={job} />)
       )}

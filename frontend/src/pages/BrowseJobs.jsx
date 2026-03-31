@@ -30,56 +30,34 @@ export default function BrowseJobs() {
   };
 
   return (
-    <div style={{ padding: "40px" }}>
+    <div className="page">
       <h1>Browse Jobs</h1>
-      <p style={{ color: "#aaa", marginBottom: "24px" }}>
+      <p style={{ color: "var(--text-muted)", marginBottom: "24px", fontSize: "14px" }}>
         Click Apply to add a posting to your job tracker.
       </p>
 
-      {error && <p style={{ color: "red" }}>{error}</p>}
+      {error && <p className="msg-error">{error}</p>}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         {postings.map((posting) => (
-          <div
-            key={posting.id}
-            style={{
-              border: "1px solid #333",
-              borderRadius: "8px",
-              padding: "20px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-            }}
-          >
+          <div key={posting.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
-              <h3 style={{ margin: "0 0 4px" }}>{posting.title}</h3>
-              <p style={{ margin: "0 0 4px", color: "#aaa" }}>
-                {posting.company} — {posting.location}
-              </p>
-              <p style={{ margin: "0 0 4px", fontSize: "14px" }}>{posting.description}</p>
-              <p style={{ margin: "0", fontSize: "13px", color: "#4caf50" }}>
-                {posting.salary_range} · {posting.job_type}
-              </p>
+              <div style={{ fontWeight: 600, color: "var(--text-strong)", fontSize: "15px" }}>{posting.title}</div>
+              <div style={{ color: "var(--text-muted)", fontSize: "13px", margin: "2px 0 6px" }}>
+                {posting.company} &mdash; {posting.location}
+              </div>
+              <p style={{ fontSize: "14px", color: "var(--text)", marginBottom: "6px" }}>{posting.description}</p>
+              <span style={{ fontSize: "13px", color: "var(--success)", fontWeight: 500 }}>
+                {posting.salary_range} &nbsp;&middot;&nbsp; {posting.job_type}
+              </span>
             </div>
-            <div style={{ marginLeft: "24px", minWidth: "100px", textAlign: "right" }}>
+            <div style={{ marginLeft: "24px", minWidth: "90px", textAlign: "right" }}>
               {applied[posting.id] === true ? (
-                <span style={{ color: "#4caf50" }}>Applied!</span>
+                <span style={{ color: "var(--success)", fontWeight: 600, fontSize: "14px" }}>Applied!</span>
               ) : applied[posting.id] ? (
-                <span style={{ color: "#f44336", fontSize: "13px" }}>{applied[posting.id]}</span>
+                <span style={{ color: "var(--warning)", fontSize: "13px" }}>{applied[posting.id]}</span>
               ) : (
-                <button
-                  onClick={() => handleApply(posting)}
-                  style={{
-                    background: "#1976d2",
-                    color: "#fff",
-                    border: "none",
-                    padding: "8px 16px",
-                    borderRadius: "4px",
-                    cursor: "pointer",
-                  }}
-                >
-                  Apply
-                </button>
+                <button onClick={() => handleApply(posting)}>Apply</button>
               )}
             </div>
           </div>

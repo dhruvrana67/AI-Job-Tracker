@@ -8,14 +8,17 @@ export default function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage("");
+    setIsError(false);
 
     if (!email || !password) {
+      setIsError(true);
       setMessage("Please fill all fields");
       return;
     }
@@ -35,6 +38,7 @@ export default function Register() {
       }
 
       if (!res.ok) {
+        setIsError(true);
         setMessage(data.detail || "Registration failed");
         return;
       }
@@ -55,39 +59,29 @@ export default function Register() {
       }
     } catch (error) {
       console.error(error);
+      setIsError(true);
       setMessage("Error connecting to server");
     }
   };
 
   return (
-    <div style={{ marginTop: "40px", padding: "40px" }}>
-      <h2>Register</h2>
+    <div style={{ minHeight: "100svh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg)" }}>
+      <div className="card" style={{ width: "360px" }}>
+        <h1 style={{ marginBottom: "4px" }}>Create account</h1>
+        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "24px" }}>Start tracking your job applications</p>
 
-      <form onSubmit={handleSubmit}>
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
-        />
+        <form onSubmit={handleSubmit} className="form-group">
+          <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button type="submit">Sign Up</button>
+        </form>
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
-        />
+        {message && <p className={isError ? "msg-error" : "msg-success"}>{message}</p>}
 
-        <button type="submit">Sign Up</button>
-      </form>
-
-      {message && <p>{message}</p>}
-
-      <p>
-        Already have an account? <Link to="/login">Login</Link>
-      </p>
+        <p style={{ marginTop: "16px", fontSize: "14px", color: "var(--text-muted)" }}>
+          Already have an account? <Link to="/login">Login</Link>
+        </p>
+      </div>
     </div>
   );
 }

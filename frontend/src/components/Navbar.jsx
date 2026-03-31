@@ -19,36 +19,15 @@ export default function Navbar() {
   };
 
   return (
-    <nav style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: "12px 40px",
-      background: "#1a1a2e",
-      borderBottom: "1px solid #333",
-    }}>
-      <div style={{ display: "flex", gap: "24px", alignItems: "center" }}>
-        <Link to="/" style={{ color: "#fff", textDecoration: "none", fontWeight: "bold", fontSize: "18px" }}>
-          JobTracker
-        </Link>
-        <Link to="/" style={{ color: "#ccc", textDecoration: "none" }}>Dashboard</Link>
-        <Link to="/browse" style={{ color: "#ccc", textDecoration: "none" }}>Browse Jobs</Link>
-        <Link to="/profile" style={{ color: "#ccc", textDecoration: "none" }}>Profile</Link>
-        <Link to="/settings" style={{ color: "#ccc", textDecoration: "none" }}>Settings</Link>
+    <nav className="navbar">
+      <div className="navbar-links">
+        <Link to="/" className="navbar-brand">JobTracker</Link>
+        <Link to="/">Dashboard</Link>
+        <Link to="/browse">Browse Jobs</Link>
+        <Link to="/profile">Profile</Link>
+        <Link to="/settings">Settings</Link>
       </div>
-      <button
-        onClick={handleLogout}
-        style={{
-          background: "none",
-          border: "1px solid #ccc",
-          color: "#ccc",
-          padding: "6px 16px",
-          cursor: "pointer",
-          borderRadius: "4px",
-        }}
-      >
-        Logout
-      </button>
+      <button onClick={handleLogout} className="navbar-logout">Logout</button>
     </nav>
   );
 }
