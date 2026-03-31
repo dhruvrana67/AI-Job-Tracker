@@ -40,6 +40,16 @@ class Job(BaseModel):
     activity_date: str
 
 
+class JobPosting(BaseModel):
+    id: int
+    title: str
+    company: str
+    location: str
+    description: str
+    salary_range: str
+    job_type: str
+
+
 class UserCreate(BaseModel):
     email: str
     password: str
@@ -54,6 +64,57 @@ jobs: List[Job] = []
 users_db: dict = {}
 reset_tokens: dict = {}
 profiles_db: dict = {}
+
+job_postings: List[JobPosting] = [
+    JobPosting(
+        id=1, title="Software Engineer", company="Google",
+        location="New York, NY", salary_range="$120k - $160k",
+        job_type="Full-time",
+        description="Build and scale backend systems for Google Search."
+    ),
+    JobPosting(
+        id=2, title="Frontend Developer", company="Meta",
+        location="San Francisco, CA", salary_range="$110k - $150k",
+        job_type="Full-time",
+        description="Build React-based UIs for Facebook and Instagram products."
+    ),
+    JobPosting(
+        id=3, title="Data Engineer", company="Amazon",
+        location="Seattle, WA", salary_range="$115k - $145k",
+        job_type="Full-time",
+        description="Design and maintain data pipelines for AWS analytics."
+    ),
+    JobPosting(
+        id=4, title="Backend Engineer", company="Stripe",
+        location="Remote", salary_range="$130k - $170k",
+        job_type="Full-time",
+        description="Develop payment infrastructure used by millions of businesses."
+    ),
+    JobPosting(
+        id=5, title="ML Engineer", company="OpenAI",
+        location="San Francisco, CA", salary_range="$150k - $200k",
+        job_type="Full-time",
+        description="Train and deploy large-scale machine learning models."
+    ),
+    JobPosting(
+        id=6, title="DevOps Engineer", company="Netflix",
+        location="Los Gatos, CA", salary_range="$125k - $165k",
+        job_type="Full-time",
+        description="Maintain CI/CD pipelines and cloud infrastructure at scale."
+    ),
+    JobPosting(
+        id=7, title="iOS Developer", company="Apple",
+        location="Cupertino, CA", salary_range="$120k - $155k",
+        job_type="Full-time",
+        description="Build features for iOS apps used by over a billion users."
+    ),
+    JobPosting(
+        id=8, title="Security Engineer", company="Cloudflare",
+        location="Remote", salary_range="$115k - $150k",
+        job_type="Full-time",
+        description="Protect global network infrastructure from threats."
+    ),
+]
 
 
 class ProfileUpdate(BaseModel):
@@ -197,3 +258,34 @@ def update_job(job_id: int, updated: Job, current_user: str = Depends(get_curren
             jobs[i] = updated.model_copy(update={"user_email": current_user})
             return {"message": "Job updated successfully", "job": jobs[i]}
     raise HTTPException(status_code=404, detail="Job not found")
+
+
+@app.get("/postings")
+def get_postings(_current_user: str = Depends(get_current_user)):
+    return job_postings
+
+
+@app.post("/postings/{posting_id}/apply")
+def apply_to_posting(posting_id: int, current_user: str = Depends(get_current_user)):
+    posting = next((p for p in job_postings if p.id == posting_id), None)
+    if not posting:
+        raise HTTPException(status_code=404, detail="Job posting not found")
+    already_applied = any(
+        j.user_email == current_user and j.title == posting.title
+        and j.company == posting.company
+        for j in jobs
+    )
+    if already_applied:
+        raise HTTPException(status_code=400, detail="Already applied to this job")
+    from datetime import date
+    new_job = Job(
+        id=int(str(posting_id) + str(len(jobs))),
+        title=posting.title,
+        company=posting.company,
+        location=posting.location,
+        user_email=current_user,
+        stage="Applied",
+        activity_date=date.today().isoformat(),
+    )
+    jobs.append(new_job)
+    return {"message": "Applied successfully", "job": new_job}

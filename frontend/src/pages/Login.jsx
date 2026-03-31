@@ -40,37 +40,26 @@ export default function Login() {
   };
 
   return (
-    <div style={{ marginTop: "40px", padding: "40px" }}>
-      <h2>Login</h2>
+    <div style={{ minHeight: "100svh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg)" }}>
+      <div className="card" style={{ width: "360px" }}>
+        <h1 style={{ marginBottom: "4px" }}>Welcome back</h1>
+        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "24px" }}>Sign in to your account</p>
 
-      <form onSubmit={handleSubmit}>
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
-        />
+        <form onSubmit={handleSubmit} className="form-group">
+          <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button type="submit">Sign In</button>
+        </form>
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
-        />
+        {error && <p className="msg-error">{error}</p>}
 
-        <button type="submit">Sign In</button>
-      </form>
-
-      {error && <p style={{ color: "red" }}>{error}</p>}
-
-      <p>
-        Don&apos;t have an account? <Link to="/register">Register</Link>
-      </p>
-      <p>
-        <Link to="/forgot-password">Forgot password?</Link>
-      </p>
+        <p style={{ marginTop: "16px", fontSize: "14px", color: "var(--text-muted)" }}>
+          Don&apos;t have an account? <Link to="/register">Register</Link>
+        </p>
+        <p style={{ marginTop: "8px", fontSize: "14px" }}>
+          <Link to="/forgot-password">Forgot password?</Link>
+        </p>
+      </div>
     </div>
   );
 }
