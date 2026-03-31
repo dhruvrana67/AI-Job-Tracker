@@ -4,6 +4,7 @@ import { render, waitFor, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import App from './App';
 
 describe('App Component', () => {
@@ -26,14 +27,16 @@ describe('App Component', () => {
   it('renders the main layout containers', async () => {
     render(
       <MemoryRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </ThemeProvider>
       </MemoryRouter>
     );
 
     await waitFor(() => {
-      const heading = screen.getByText(/Dashboard \/ Job Board/i);
+      const heading = screen.getByText(/My Jobs/i);
       expect(heading).toBeInTheDocument();
     });
   });
