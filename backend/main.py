@@ -53,6 +53,15 @@ class UserInDB(BaseModel):
 jobs: List[Job] = []
 users_db: dict = {}
 reset_tokens: dict = {}
+profiles_db: dict = {}
+
+
+class ProfileUpdate(BaseModel):
+    name: str = ""
+    bio: str = ""
+    location: str = ""
+    phone: str = ""
+    linkedin: str = ""
 
 
 class PasswordResetRequest(BaseModel):
@@ -136,6 +145,17 @@ def reset_password(body: PasswordReset):
 @app.post("/logout")
 def logout(_current_user: str = Depends(get_current_user)):
     return {"message": "Logged out successfully"}
+
+
+@app.get("/profile")
+def get_profile(current_user: str = Depends(get_current_user)):
+    return profiles_db.get(current_user, {})
+
+
+@app.post("/profile")
+def update_profile(profile: ProfileUpdate, current_user: str = Depends(get_current_user)):
+    profiles_db[current_user] = profile.model_dump()
+    return {"message": "Profile updated successfully"}
 
 
 @app.get("/jobs")
