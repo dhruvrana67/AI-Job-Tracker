@@ -6,14 +6,14 @@ import App from './App';
 
 describe('App Component', () => {
   beforeEach(() => {
-    localStorage.setItem('token', 'fake-test-token');
-    vi.stubGlobal('fetch', vi.fn(() =>
-      Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve([]),
-      })
-    ));
-  });
+    // 1. Mock localStorage BEFORE trying to use it
+    vi.stubGlobal('localStorage', {
+      setItem: vi.fn(),
+      getItem: vi.fn(),
+      removeItem: vi.fn(),
+      clear: vi.fn()
+    });
+  }); // <-- Added missing closing tags here
 
   afterEach(() => {
     localStorage.removeItem('token');
