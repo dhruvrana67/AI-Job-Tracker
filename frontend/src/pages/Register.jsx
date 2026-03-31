@@ -27,7 +27,12 @@ export default function Register() {
         body: JSON.stringify({ email, password }),
       });
 
-      const data = await res.json();
+       let data;
+        try {
+        data = await res.json();
+        } catch {
+        data = { detail: "Server error (not JSON)" };
+        }
 
       if (!res.ok) {
         setMessage(data.detail || "Registration failed");

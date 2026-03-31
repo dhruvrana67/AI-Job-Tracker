@@ -64,6 +64,11 @@ class ProfileUpdate(BaseModel):
     linkedin: str = ""
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
 class PasswordResetRequest(BaseModel):
     email: str
 
@@ -145,6 +150,21 @@ def reset_password(body: PasswordReset):
 @app.post("/logout")
 def logout(_current_user: str = Depends(get_current_user)):
     return {"message": "Logged out successfully"}
+
+
+@app.post("/settings/password")
+def change_password(
+    body: PasswordChangeRequest,
+    current_user: str = Depends(get_current_user)
+):
+    stored = users_db.get(current_user)
+    if not stored or not pwd_context.verify(body.current_password, stored.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    users_db[current_user] = UserInDB(
+        email=current_user,
+        hashed_password=pwd_context.hash(body.new_password)
+    )
+    return {"message": "Password updated successfully"}
 
 
 @app.get("/profile")
