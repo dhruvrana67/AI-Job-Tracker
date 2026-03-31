@@ -20,6 +20,7 @@ users_db = {}
 # 📦 MODELS
 # =========================
 
+
 class UserCreate(BaseModel):
     email: str
     password: str
