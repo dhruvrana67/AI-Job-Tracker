@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 const BASELINE_FIELDS = ["name", "bio", "location", "phone", "linkedin"];
 
 export default function Profile() {
-  const { token } = useAuth();
+  const { token, email } = useAuth();
   const [profile, setProfile] = useState({ name: "", bio: "", location: "", phone: "", linkedin: "" });
   const [saved, setSaved] = useState(false);
 
@@ -38,6 +38,11 @@ export default function Profile() {
   return (
     <div className="page">
       <h1>Profile</h1>
+      {email && (
+        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "16px" }}>
+          Logged in as <strong style={{ color: "var(--text-strong)" }}>{email}</strong>
+        </p>
+      )}
 
       <div style={{ marginBottom: "24px" }}>
         <p style={{ marginBottom: "8px", fontSize: "14px" }}>
