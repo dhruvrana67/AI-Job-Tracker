@@ -132,6 +132,7 @@ body {
   min-height: 100svh;
   display: flex;
   flex-direction: column;
+  align-items: center;
 }
 
 h1, h2, h3 {
@@ -210,6 +211,8 @@ button.btn-danger {
 .page {
   padding: 32px 40px;
   max-width: 860px;
+  width: 100%;
+  margin: 0 auto;
   text-align: left;
 }
 
@@ -220,6 +223,7 @@ button.btn-danger {
   justify-content: space-between;
   padding: 0 40px;
   height: 56px;
+  width: 100%;
   background: var(--bg-nav);
   border-bottom: 1px solid rgba(255,255,255,0.06);
 }
