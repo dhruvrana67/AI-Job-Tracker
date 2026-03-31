@@ -34,4 +34,4 @@ describe('App Component', () => {
       expect(heading).toBeInTheDocument();
     });
   });
-so do });
+});
