@@ -10,6 +10,7 @@ export default function JobForm({ onJobCreated }) {
     stage: "",
     activity_date: "",
   });
+  const [error, setError] = useState("");
 
   const handleChange = (e) => {
     setForm({
@@ -20,6 +21,7 @@ export default function JobForm({ onJobCreated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
 
     const newJob = {
       id: Date.now(),
@@ -28,7 +30,7 @@ export default function JobForm({ onJobCreated }) {
     };
 
     try {
-      await fetch("http://127.0.0.1:8000/jobs", {
+      const res = await fetch("http://127.0.0.1:8000/jobs", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -36,6 +38,11 @@ export default function JobForm({ onJobCreated }) {
         },
         body: JSON.stringify(newJob),
       });
+
+      if (!res.ok) {
+        setError("Failed to add job");
+        return;
+      }
 
       onJobCreated(newJob);
 
@@ -48,6 +55,7 @@ export default function JobForm({ onJobCreated }) {
       });
     } catch (err) {
       console.error(err);
+      setError("Error connecting to server");
     }
   };
 
@@ -58,8 +66,8 @@ export default function JobForm({ onJobCreated }) {
       <input name="location" placeholder="Location" value={form.location} onChange={handleChange} />
       <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
       <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
-
       <button type="submit">Add Job</button>
+      {error && <p style={{ color: "red", marginTop: "8px" }}>{error}</p>}
     </form>
   );
 }
