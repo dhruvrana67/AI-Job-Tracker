@@ -41,7 +41,7 @@
     --bg:          #0f172a;
     --bg-card:     #1e293b;
     --bg-input:    #1e293b;
-    --bg-nav:      #0f172a;
+    --bg-nav:      #1e293b;
 
     --text:        #94a3b8;
     --text-strong: #f1f5f9;
@@ -225,7 +225,7 @@ button.btn-danger {
   height: 56px;
   width: 100%;
   background: var(--bg-nav);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+  border-bottom: 1px solid rgba(255,255,255,0.12);
 }
 
 .navbar a {
