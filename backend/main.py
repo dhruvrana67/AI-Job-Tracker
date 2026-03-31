@@ -1,5 +1,3 @@
-from fastapi import FastAPI
-from pydantic import BaseModel
 import os
 from datetime import datetime, timedelta, timezone
 from typing import List
@@ -18,8 +16,6 @@ SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 hours
 
-print("🚀 THIS IS THE REAL BACKEND FILE")
-
 app = FastAPI()
 
 app.add_middleware(
@@ -30,10 +26,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-# =========================
-# 📦 MODELS
-# =========================
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
@@ -48,24 +40,6 @@ class Job(BaseModel):
     activity_date: str
 
 
-# =========================
-# 🧠 IN-MEMORY STORAGE
-# =========================
-jobs_db: List[Job] = []
-
-
-# =========================
-# 🚀 ROUTES
-# =========================
-@app.get("/")
-def root():
-    return {"message": "Job API running"}
-
-
-# ✅ CREATE JOB
-@app.post("/jobs")
-def create_job(job: Job):
-    jobs_db.append(job)
 class UserCreate(BaseModel):
     email: str
     password: str
@@ -93,14 +67,9 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
 
 @app.get("/")
 def root():
-    api_key = os.getenv("GEMINI_API_KEY")
-    return {
-        "message": "API running",
-        "api_key_loaded": bool(api_key and api_key != "insert_your_key_here"),
-    }
+    return {"message": "Job API running"}
 
 
-# ✅ GET ALL JOBS
 @app.post("/register")
 def register(user: UserCreate):
     if user.email in users_db:
@@ -127,10 +96,6 @@ def get_jobs(current_user: str = Depends(get_current_user)):
     return [job for job in jobs if job.user_email == current_user]
 
 
-# ✅ GET JOBS BY USER
-@app.get("/jobs/user/{email}")
-def get_jobs_by_user(email: str):
-    return [job.dict() for job in jobs_db if job.user_email == email]
 @app.post("/jobs")
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
     job_with_user = job.model_copy(update={"user_email": current_user})
