@@ -275,14 +275,37 @@ def get_job(job_id: int, current_user: str = Depends(get_current_user)):
 
 @app.put("/jobs/{job_id}")
 def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
-    result = supabase.table("jobs").select("user_email").eq("id", job_id).execute()
+    # 1. Fetch the existing job to check ownership AND see the old stage
+    result = supabase.table("jobs").select("user_email, stage").eq("id", job_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Job not found")
-    if result.data[0]["user_email"] != current_user:
+        
+    old_job_data = result.data[0]
+    if old_job_data["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
-    data = updated.model_dump(exclude={"id"})
+
+    # 2. Prep the new data
+    updated_model_dump = updated.model_dump(exclude={"id"})
+    data = updated_model_dump
     data["user_email"] = current_user
+    
+    # 3. Update the job details
     update_result = supabase.table("jobs").update(data).eq("id", job_id).execute()
+
+    # 4. S2-009 Logic: If the stage changed, log it in job_events!
+    old_stage = old_job_data.get("stage")
+    new_stage = updated_model_dump.get("stage")
+    
+    if old_stage != new_stage:
+        event_data = {
+            "job_id": job_id,
+            "event_type": "STAGE_CHANGE",
+            "old_stage": old_stage,
+            "new_stage": new_stage
+        }
+        # Insert the event into our new table
+        supabase.table("job_events").insert(event_data).execute()
+
     return {"message": "Job updated successfully", "job": update_result.data[0]}
 
 
