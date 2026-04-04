@@ -1,15 +1,28 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useState /*, useEffect */ } from "react"; // Commented out unused useEffect
+import { /* useParams, */ useNavigate } from "react-router-dom"; // Commented out unused useParams
+// import { useAuth } from "../context/AuthContext"; // Commented out unused import
 
 export default function JobDetail() {
-  const { id } = useParams();
-  const { token } = useAuth();
+  // const { id } = useParams(); // Commented out unused id
+  // const { token } = useAuth(); // Commented out unused token
   const navigate = useNavigate();
-  const [form, setForm] = useState(null);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState("");
 
+  // 1. Initialize with Mock Data
+  const [form, setForm] = useState({
+    title: "Software Engineer",
+    company: "One Piece Tech",
+    location: "New York, NY",
+    stage: "Interviewing",
+    activity_date: "2026-04-03",
+    deadline: "2026-04-15",
+    contact_notes: "Mock recruiter contact: Nami. Interview scheduled for Friday."
+  });
+
+  const [saved, setSaved] = useState(false);
+  const [error /*, setError */] = useState(""); // Commented out setError as it's not called
+
+  // 2. Commented out the fetch request
+  /*
   useEffect(() => {
     fetch(`http://127.0.0.1:8000/jobs/${id}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -25,15 +38,22 @@ export default function JobDetail() {
       })
       .catch(() => setError("Failed to load job"));
   }, [id, token]);
+  */
 
   const handleChange = (e) => {
     setSaved(false);
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  // 3. Mock handleSubmit
   const handleSubmit = async (e) => {
     e.preventDefault();
-    try {
+    console.log("Mock Save - Local State:", form);
+    
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000); 
+    
+    /* try {
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -48,6 +68,7 @@ export default function JobDetail() {
     } catch {
       setError("Failed to save job");
     }
+    */
   };
 
   if (error) return <div className="page"><p className="msg-error">{error}</p></div>;
@@ -58,7 +79,7 @@ export default function JobDetail() {
       <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
         &larr; Back
       </button>
-      <h1>Edit Job</h1>
+      <h1>Edit Job <span style={{ fontSize: '0.5em', color: 'orange' }}>(MOCK MODE)</span></h1>
 
       <div className="card">
         <form onSubmit={handleSubmit} className="form-group">
@@ -82,10 +103,9 @@ export default function JobDetail() {
             />
           </div>
 
-          <button type="submit" style={{ width: "140px" }}>Save Changes</button>
+          <button type="submit" style={{ width: "100%" }}>Save Changes (Mock)</button>
         </form>
-        {saved && <p className="msg-success">Job saved!</p>}
-        {error && <p className="msg-error">{error}</p>}
+        {saved && <p className="msg-success">Changes saved to local state!</p>}
       </div>
     </div>
   );
