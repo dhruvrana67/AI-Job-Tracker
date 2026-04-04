@@ -51,8 +51,39 @@ export default function JobDetail() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  const handleStageChange = async (e) => {
+    const newStage = e.target.value;
+    const updatedForm = { ...form, stage: newStage };
+    
+    setForm(updatedForm); 
+    setError("");
+    
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
+        method: "PUT",
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${token}` 
+        },
+        body: JSON.stringify(updatedForm), 
+      });
+
+      if (res.status === 403) {
+        setError("Access denied: you do not own this job (403 Forbidden)");
+        return;
+      }
+
+      if (!res.ok) throw new Error("Failed to update stage");
+
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     setError("");
 
     try {
@@ -92,12 +123,34 @@ export default function JobDetail() {
 
   return (
     <div className="page" style={{ maxWidth: "1000px", margin: "0 auto" }}>
+      
+      {/* Top Bar with Stage Control */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
         <button className="btn-secondary" onClick={() => navigate("/")}>
           &larr; Back to Dashboard
         </button>
-        <div style={{ fontWeight: "bold", color: "var(--primary)" }}>
-          Current Stage: {form.stage || "Not Set"}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Pipeline Stage:</label>
+          <select 
+            name="stage"
+            value={form.stage || "Saved"} 
+            onChange={handleStageChange}
+            style={{ 
+              padding: "8px", 
+              borderRadius: "6px", 
+              border: "2px solid var(--primary)", 
+              backgroundColor: "var(--bg-card)", 
+              color: "var(--text-main)", 
+              fontWeight: "bold", 
+              cursor: "pointer" 
+            }}
+          >
+            <option value="Saved">Saved</option>
+            <option value="Applied">Applied</option>
+            <option value="Interviewing">Interviewing</option>
+            <option value="Offer">Offer</option>
+            <option value="Rejected">Rejected</option>
+          </select>
         </div>
       </div>
 
@@ -105,7 +158,7 @@ export default function JobDetail() {
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px", marginTop: "24px" }}>
         
-        {/* LEFT COLUMN: Overview Panel (Task S2-006) */}
+        {/* LEFT COLUMN: Overview Panel */}
         <div className="card">
           <h2 style={{ fontSize: "1.2rem", marginBottom: "16px", borderBottom: "1px solid var(--border)", paddingBottom: "8px" }}>
             Overview
@@ -137,7 +190,7 @@ export default function JobDetail() {
           </form>
         </div>
 
-        {/* RIGHT COLUMN: Pipeline & Notes Prep (For Tasks 008 & 010) */}
+        {/* RIGHT COLUMN: Notes & Timeline Prep */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           
           <div className="card">
@@ -148,10 +201,8 @@ export default function JobDetail() {
               name="contact_notes"
               placeholder="Record email addresses, names, and phone screening notes here..."
               value={form.contact_notes || ""}
-              onChange={(e) => {
-                handleChange(e);
-              }}
-              onBlur={handleSubmit} // Auto-saves notes when user clicks out of the box!
+              onChange={handleChange}
+              onBlur={handleSubmit} 
               rows="6"
               style={{ width: "100%", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", fontFamily: "inherit", resize: "vertical" }}
             />
@@ -160,7 +211,6 @@ export default function JobDetail() {
             </p>
           </div>
 
-          {/* Placeholder for Task 010 Timeline */}
           <div className="card" style={{ opacity: 0.5 }}>
             <h2 style={{ fontSize: "1.2rem", marginBottom: "16px" }}>Activity Timeline</h2>
             <p style={{ fontSize: "0.9em" }}>[Task S2-010 will build the timeline history here]</p>
