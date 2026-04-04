@@ -1,12 +1,45 @@
-import { useEffect, useState } from "react";
-import { useAuth } from "../context/AuthContext";
+import { useState /*, useEffect */ } from "react"; // Commented out unused useEffect
+// import { useAuth } from "../context/AuthContext"; // Commented out unused import
 
 export default function BrowseJobs() {
-  const { token } = useAuth();
-  const [postings, setPostings] = useState([]);
-  const [applied, setApplied] = useState({});
-  const [error, setError] = useState("");
+  // const { token } = useAuth(); // Commented out unused token
+  
+  // 1. Initialize with MOCK POSTINGS so .map() never fails
+  const [postings /*, setPostings */] = useState([
+    {
+      id: 101,
+      title: "Fullstack Developer",
+      company: "Stark Industries",
+      location: "New York, NY",
+      description: "Help us build the next generation of arc reactor interfaces.",
+      salary_range: "$120k - $160k",
+      job_type: "Full-time"
+    },
+    {
+      id: 102,
+      title: "Frontend Intern",
+      company: "Wayne Enterprises",
+      location: "Gotham",
+      description: "Maintain and optimize the Bat-Computer dashboard.",
+      salary_range: "$40/hr",
+      job_type: "Internship"
+    },
+    {
+      id: 103,
+      title: "UI/UX Designer",
+      company: "Hogwarts IT",
+      location: "Remote",
+      description: "Modernizing the Marauder's Map for mobile devices.",
+      salary_range: "50 Galleons/hr",
+      job_type: "Contract"
+    }
+  ]);
 
+  const [applied, setApplied] = useState({});
+  // const [error, setError] = useState(""); // Commented out unused error state
+
+  // 2. DISABLE THE FETCH logic
+  /*
   useEffect(() => {
     fetch("http://127.0.0.1:8000/postings", {
       headers: { Authorization: `Bearer ${token}` },
@@ -15,28 +48,22 @@ export default function BrowseJobs() {
       .then((data) => setPostings(data))
       .catch(() => setError("Failed to load job postings"));
   }, [token]);
+  */
 
-  const handleApply = async (posting) => {
-    const res = await fetch(`http://127.0.0.1:8000/postings/${posting.id}/apply`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      setApplied((prev) => ({ ...prev, [posting.id]: true }));
-    } else {
-      const data = await res.json();
-      setApplied((prev) => ({ ...prev, [posting.id]: data.detail || "Error" }));
-    }
+  // 3. MOCK APPLY logic (No network call)
+  const handleApply = (posting) => {
+    console.log("Mock Apply to:", posting.title);
+    setApplied((prev) => ({ ...prev, [posting.id]: true }));
   };
 
   return (
     <div className="page">
-      <h1>Browse Jobs</h1>
+      <h1>Browse Jobs <span style={{ fontSize: '0.5em', color: 'orange' }}>(MOCK MODE)</span></h1>
       <p style={{ color: "var(--text-muted)", marginBottom: "24px", fontSize: "14px" }}>
         Click Apply to add a posting to your job tracker.
-      </p>
+      </p> 
 
-      {error && <p className="msg-error">{error}</p>}
+      {/* {error && <p className="msg-error">{error}</p>} */}
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         {postings.map((posting) => (
@@ -54,8 +81,6 @@ export default function BrowseJobs() {
             <div style={{ marginLeft: "24px", minWidth: "90px", textAlign: "right" }}>
               {applied[posting.id] === true ? (
                 <span style={{ color: "var(--success)", fontWeight: 600, fontSize: "14px" }}>Applied!</span>
-              ) : applied[posting.id] ? (
-                <span style={{ color: "var(--warning)", fontSize: "13px" }}>{applied[posting.id]}</span>
               ) : (
                 <button onClick={() => handleApply(posting)}>Apply</button>
               )}
