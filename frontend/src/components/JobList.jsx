@@ -13,7 +13,7 @@ export default function JobList({ refresh }) {
   useEffect(() => {
     if (!token) return;
 
-    setIsLoading(true); // Start loading
+    // Start loading
 
     fetch("http://127.0.0.1:8000/jobs", {
       headers: { Authorization: `Bearer ${token}` },
