@@ -61,7 +61,7 @@ export default function BrowseJobs() {
         headers: { Authorization: `Bearer ${token}` },
       });
     } catch (err) {
-      console.warn("Network error during apply, but UI is updated locally.");
+      console.warn("Network error during apply, but UI is updated locally.", err);
     }
   };
 
