@@ -67,6 +67,21 @@ export default function JobDetail() {
           <input name="location" placeholder="Location" value={form.location} onChange={handleChange} />
           <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
           <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
+          
+          {/* S2-007: Deadline and Contact Notes */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px", marginBottom: "10px" }}>
+            <label style={{ fontSize: "0.9em", color: "var(--text-muted)" }}>Deadline</label>
+            <input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} />
+            <textarea 
+              name="contact_notes" 
+              placeholder="Recruiter / Contact Notes" 
+              value={form.contact_notes || ""} 
+              onChange={handleChange} 
+              rows="3" 
+              style={{ padding: "10px", borderRadius: "4px", border: "1px solid #ccc", fontFamily: "inherit" }}
+            />
+          </div>
+
           <button type="submit" style={{ width: "140px" }}>Save Changes</button>
         </form>
         {saved && <p className="msg-success">Job saved!</p>}

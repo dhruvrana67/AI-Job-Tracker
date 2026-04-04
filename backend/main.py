@@ -43,6 +43,8 @@ class Job(BaseModel):
     user_email: str
     stage: str
     activity_date: str
+    deadline: Optional[str] = None
+    contact_notes: Optional[str] = None
 
 
 class JobPosting(BaseModel):

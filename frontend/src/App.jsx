@@ -12,8 +12,9 @@ import BrowseJobs from "./pages/BrowseJobs";
 import Layout from "./components/Layout";
 
 function PrivateRoute({ children }) {
-  const { token } = useAuth();
-  return token ? <Layout>{children}</Layout> : <Navigate to="/login" replace />;
+  //const { token } = useAuth();
+ // return token ? <Layout>{children}</Layout> : <Navigate to="/login" replace />;
+ return <Layout>{children}</Layout>;
 }
 
 function PublicRoute({ children }) {
