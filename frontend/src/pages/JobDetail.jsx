@@ -1,13 +1,13 @@
-import { useState /*, useEffect */ } from "react"; // Commented out unused useEffect
-import { /* useParams, */ useNavigate } from "react-router-dom"; // Commented out unused useParams
-// import { useAuth } from "../context/AuthContext"; // Commented out unused import
+import { useEffect, useState } from "react"; // Re-enabled useEffect
+import { useParams, useNavigate } from "react-router-dom"; // Re-enabled useParams
+import { useAuth } from "../context/AuthContext"; // Re-enabled useAuth
 
 export default function JobDetail() {
-  // const { id } = useParams(); // Commented out unused id
-  // const { token } = useAuth(); // Commented out unused token
+  const { id } = useParams(); // Active
+  const { token } = useAuth(); // Active
   const navigate = useNavigate();
 
-  // 1. Initialize with Mock Data
+  // 1. Initial state starts with Mock Data (Seed data)
   const [form, setForm] = useState({
     title: "Software Engineer",
     company: "One Piece Tech",
@@ -19,11 +19,12 @@ export default function JobDetail() {
   });
 
   const [saved, setSaved] = useState(false);
-  const [error /*, setError */] = useState(""); // Commented out setError as it's not called
+  const [error, setError] = useState("");
 
-  // 2. Commented out the fetch request
-  /*
+  // 2. REINSTATED: Fetch request to get real data from Supabase/Backend
   useEffect(() => {
+    if (!id || !token) return;
+
     fetch(`http://127.0.0.1:8000/jobs/${id}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -33,53 +34,64 @@ export default function JobDetail() {
           return;
         }
         const data = await res.json();
-        if (!res.ok) { setError("Job not found"); return; }
-        setForm(data);
+        if (!res.ok) { 
+          setError("Job not found"); 
+          return; 
+        }
+        setForm(data); // Overwrites mock data with real database data
       })
-      .catch(() => setError("Failed to load job"));
+      .catch(() => setError("Failed to load job. Check your connection or backend server."));
   }, [id, token]);
-  */
 
   const handleChange = (e) => {
     setSaved(false);
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  // 3. Mock handleSubmit
+  // 3. REINSTATED: Real handleSubmit to save changes to the database
   const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log("Mock Save - Local State:", form);
+    setError("");
     
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000); 
-    
-    /* try {
+    try {
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { 
+          "Content-Type": "application/json", 
+          Authorization: `Bearer ${token}` 
+        },
         body: JSON.stringify(form),
       });
+
       if (res.status === 403) {
         setError("Access denied: you do not own this job (403 Forbidden)");
         return;
       }
-      if (!res.ok) throw new Error();
+
+      if (!res.ok) throw new Error("Failed to save changes");
+
       setSaved(true);
-    } catch {
-      setError("Failed to save job");
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
     }
-    */
   };
 
-  if (error) return <div className="page"><p className="msg-error">{error}</p></div>;
-  if (!form) return <div className="page"><p style={{ color: "var(--text-muted)" }}>Loading...</p></div>;
+  if (error) return (
+    <div className="page">
+      <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
+        &larr; Back to Dashboard
+      </button>
+      <p className="msg-error">{error}</p>
+    </div>
+  );
 
   return (
     <div className="page">
       <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
         &larr; Back
       </button>
-      <h1>Edit Job <span style={{ fontSize: '0.5em', color: 'orange' }}>(MOCK MODE)</span></h1>
+      <h1>Edit Job</h1>
 
       <div className="card">
         <form onSubmit={handleSubmit} className="form-group">
@@ -89,7 +101,7 @@ export default function JobDetail() {
           <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
           <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
           
-          {/* S2-007: Deadline and Contact Notes */}
+          {/* S2-007 Fields */}
           <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px", marginBottom: "10px" }}>
             <label style={{ fontSize: "0.9em", color: "var(--text-muted)" }}>Deadline</label>
             <input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} />
@@ -103,9 +115,10 @@ export default function JobDetail() {
             />
           </div>
 
-          <button type="submit" style={{ width: "100%" }}>Save Changes (Mock)</button>
+          <button type="submit" className="btn-primary" style={{ width: "100%" }}>Save Changes</button>
         </form>
-        {saved && <p className="msg-success">Changes saved to local state!</p>}
+        {saved && <p className="msg-success">Changes saved to database! ✔</p>}
+        {error && <p className="msg-error">{error}</p>}
       </div>
     </div>
   );
