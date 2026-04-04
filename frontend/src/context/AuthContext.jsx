@@ -12,8 +12,7 @@ function getEmailFromToken(token) {
 }
 
 export function AuthProvider({ children }) {
- // const [token, setToken] = useState(localStorage.getItem("token"));
- const [token, setToken] = useState("mock-development-token");
+  const [token, setToken] = useState(localStorage.getItem("token"));
 
   const login = (newToken) => {
     localStorage.setItem("token", newToken);
