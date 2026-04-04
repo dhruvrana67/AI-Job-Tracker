@@ -39,20 +39,30 @@ export default function BrowseJobs() {
     }).catch(() => {});
   };
 
-  return (
+ return (
     <div className="page">
       <h1>Browse Jobs</h1>
       <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "20px" }}>
         {postings.map((posting) => (
-          <div key={posting.id} className="card" style={{ display: "flex", justifyContent: "space-between" }}>
+          <div key={posting.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
-              <div style={{ fontWeight: 600 }}>{posting.title}</div>
-              <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>{posting.company}</div>
-              <p style={{ fontSize: "14px" }}>{posting.description}</p>
+              <div style={{ fontWeight: 600, color: "var(--text-strong)", fontSize: "15px" }}>{posting.title}</div>
+              <div style={{ color: "var(--text-muted)", fontSize: "13px", margin: "2px 0 6px" }}>
+                {posting.company} &mdash; {posting.location}
+              </div>
+              <p style={{ fontSize: "14px", color: "var(--text)", marginBottom: "6px" }}>{posting.description}</p>
+              
+              {/* REINSTATED: Salary and Job Type */}
+              <span style={{ fontSize: "13px", color: "var(--success)", fontWeight: 500 }}>
+                {posting.salary_range} &nbsp;&middot;&nbsp; {posting.job_type}
+              </span>
             </div>
-            <button onClick={() => handleApply(posting)}>
-              {applied[posting.id] ? "Applied!" : "Apply"}
-            </button>
+            
+            <div style={{ marginLeft: "24px" }}>
+              <button className="btn-primary" onClick={() => handleApply(posting)}>
+                {applied[posting.id] ? "Applied!" : "Apply"}
+              </button>
+            </div>
           </div>
         ))}
       </div>
