@@ -272,6 +272,24 @@ def get_job(job_id: int, current_user: str = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access forbidden")
     return job
 
+@app.get("/jobs/{job_id}/events")
+def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Verify the user actually owns this job before showing history
+    job_check = supabase.table("jobs").select("user_email").eq("id", job_id).execute()
+    if not job_check.data:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job_check.data[0]["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+
+    # 2. Fetch all events for this job, newest first
+    result = supabase.table("job_events") \
+        .select("*") \
+        .eq("job_id", job_id) \
+        .order("created_at", desc=True) \
+        .execute()
+        
+    return result.data
+
 
 @app.put("/jobs/{job_id}")
 def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):

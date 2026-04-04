@@ -8,42 +8,49 @@ export default function JobDetail() {
   const navigate = useNavigate(); 
 
   const [form, setForm] = useState({
-    title: "",
-    company: "",
-    location: "",
-    stage: "",
-    activity_date: "",
-    deadline: "",
-    contact_notes: "",
+    title: "", company: "", location: "", stage: "",
+    activity_date: "", deadline: "", contact_notes: "",
   });
-
+  
+  // NEW: State for our timeline events
+  const [events, setEvents] = useState([]);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
+  // Helper to make dates look pretty
+  const formatDate = (isoStr) => {
+    const date = new Date(isoStr);
+    return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+
+  const fetchJobData = async () => {
     if (!id || !token) return;
     setIsLoading(true);
+    try {
+      // Fetch Job Details
+      const jobRes = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const jobData = await jobRes.json();
+      if (jobRes.ok) setForm(jobData);
 
-    fetch(`http://127.0.0.1:8000/jobs/${id}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (res.status === 403) {
-          setError("Access denied: you do not own this job (403 Forbidden)");
-          return;
-        }
+      // NEW: Fetch Timeline Events
+      const eventRes = await fetch(`http://127.0.0.1:8000/jobs/${id}/events`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const eventData = await eventRes.json();
+      if (eventRes.ok) setEvents(eventData);
 
-        const data = await res.json();
-        if (!res.ok) {
-          setError("Job not found");
-          return;
-        }
+    } catch (err) {
+      setError("Failed to load data.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-        setForm(data); 
-      })
-      .catch(() => setError("Failed to load job. Check your connection or backend server."))
-      .finally(() => setIsLoading(false));
+  useEffect(() => {
+    fetchJobData();
   }, [id, token]);
 
   const handleChange = (e) => {
@@ -54,29 +61,21 @@ export default function JobDetail() {
   const handleStageChange = async (e) => {
     const newStage = e.target.value;
     const updatedForm = { ...form, stage: newStage };
-    
     setForm(updatedForm); 
-    setError("");
     
     try {
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
-        headers: { 
-          "Content-Type": "application/json", 
-          Authorization: `Bearer ${token}` 
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(updatedForm), 
       });
 
-      if (res.status === 403) {
-        setError("Access denied: you do not own this job (403 Forbidden)");
-        return;
+      if (res.ok) {
+        setSaved(true);
+        // Refresh events so the new transition shows up in the timeline immediately!
+        fetchJobData();
+        setTimeout(() => setSaved(false), 3000);
       }
-
-      if (!res.ok) throw new Error("Failed to update stage");
-
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       setError(err.message);
     }
@@ -84,67 +83,30 @@ export default function JobDetail() {
 
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    setError("");
-
     try {
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(form),
       });
-
-      if (res.status === 403) {
-        setError("Access denied: you do not own this job (403 Forbidden)");
-        return;
+      if (res.ok) {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 3000);
       }
-
-      if (!res.ok) throw new Error("Failed to save changes");
-
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       setError(err.message);
     }
   };
 
-  if (error) return (
-    <div className="page">
-      <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
-        &larr; Back to Dashboard
-      </button>
-      <p className="msg-error">{error}</p>
-    </div>
-  );
-
-  if (isLoading) return <div className="page"><p style={{ color: "var(--text-muted)", textAlign: "center" }}>Loading Job Details...</p></div>;
+  if (isLoading) return <div className="page"><p style={{textAlign: "center"}}>Loading...</p></div>;
 
   return (
     <div className="page" style={{ maxWidth: "1000px", margin: "0 auto" }}>
-      
-      {/* Top Bar with Stage Control */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-        <button className="btn-secondary" onClick={() => navigate("/")}>
-          &larr; Back to Dashboard
-        </button>
+        <button className="btn-secondary" onClick={() => navigate("/")}>&larr; Back</button>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Pipeline Stage:</label>
-          <select 
-            name="stage"
-            value={form.stage || "Saved"} 
-            onChange={handleStageChange}
-            style={{ 
-              padding: "8px", 
-              borderRadius: "6px", 
-              border: "2px solid var(--primary)", 
-              backgroundColor: "var(--bg-card)", 
-              color: "var(--text-main)", 
-              fontWeight: "bold", 
-              cursor: "pointer" 
-            }}
-          >
+          <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Stage:</label>
+          <select value={form.stage || "Saved"} onChange={handleStageChange} className="select-pill">
             <option value="Saved">Saved</option>
             <option value="Applied">Applied</option>
             <option value="Interviewing">Interviewing</option>
@@ -154,66 +116,56 @@ export default function JobDetail() {
         </div>
       </div>
 
-      <h1>{form.title || "Job Detail"} at {form.company || "Company"}</h1>
+      <h1>{form.title} at {form.company}</h1>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px", marginTop: "24px" }}>
         
-        {/* LEFT COLUMN: Overview Panel */}
+        {/* LEFT: Overview Panel */}
         <div className="card">
-          <h2 style={{ fontSize: "1.2rem", marginBottom: "16px", borderBottom: "1px solid var(--border)", paddingBottom: "8px" }}>
-            Overview
-          </h2>
-          
+          <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Overview</h2>
           <form onSubmit={handleSubmit} className="form-group">
-            <label style={{ fontSize: "0.85em", color: "var(--text-muted)", fontWeight: "bold" }}>Job Title</label>
-            <input name="title" value={form.title || ""} onChange={handleChange} style={{ marginBottom: "12px" }} />
-            
-            <label style={{ fontSize: "0.85em", color: "var(--text-muted)", fontWeight: "bold" }}>Company</label>
-            <input name="company" value={form.company || ""} onChange={handleChange} style={{ marginBottom: "12px" }} />
-            
-            <label style={{ fontSize: "0.85em", color: "var(--text-muted)", fontWeight: "bold" }}>Location</label>
-            <input name="location" value={form.location || ""} onChange={handleChange} style={{ marginBottom: "12px" }} />
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "12px" }}>
-              <div>
-                <label style={{ fontSize: "0.85em", color: "var(--text-muted)", fontWeight: "bold" }}>Activity Date</label>
-                <input name="activity_date" type="date" value={form.activity_date || ""} onChange={handleChange} />
-              </div>
-              <div>
-                <label style={{ fontSize: "0.85em", color: "var(--text-muted)", fontWeight: "bold" }}>Deadline</label>
-                <input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} />
-              </div>
+            <label>Job Title</label>
+            <input name="title" value={form.title || ""} onChange={handleChange} />
+            <label>Company</label>
+            <input name="company" value={form.company || ""} onChange={handleChange} />
+            <label>Location</label>
+            <input name="location" value={form.location || ""} onChange={handleChange} />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div><label>Activity Date</label><input name="activity_date" type="date" value={form.activity_date || ""} onChange={handleChange} /></div>
+              <div><label>Deadline</label><input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} /></div>
             </div>
-
-            <button type="submit" className="btn-primary" style={{ width: "100%", marginTop: "10px" }}>Save Core Details</button>
-            {saved && <p className="msg-success" style={{ textAlign: "center", marginTop: "10px" }}>Details updated!</p>}
+            <button type="submit" className="btn-primary" style={{ width: "100%", marginTop: "15px" }}>Save Details</button>
           </form>
         </div>
 
-        {/* RIGHT COLUMN: Notes & Timeline Prep */}
+        {/* RIGHT: Timeline & Notes */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           
+          {/* REAL ACTIVITY TIMELINE (S2-010) */}
           <div className="card">
-            <h2 style={{ fontSize: "1.2rem", marginBottom: "16px", borderBottom: "1px solid var(--border)", paddingBottom: "8px" }}>
-              Recruiter / Contact Notes
-            </h2>
-            <textarea
-              name="contact_notes"
-              placeholder="Record email addresses, names, and phone screening notes here..."
-              value={form.contact_notes || ""}
-              onChange={handleChange}
-              onBlur={handleSubmit} 
-              rows="6"
-              style={{ width: "100%", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", fontFamily: "inherit", resize: "vertical" }}
-            />
-            <p style={{ fontSize: "0.8em", color: "var(--text-muted)", marginTop: "8px", textAlign: "right" }}>
-              *Notes auto-save when you click away
-            </p>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Activity Timeline</h2>
+            <div style={{ maxHeight: "300px", overflowY: "auto", paddingRight: "10px" }}>
+              {events.length === 0 ? (
+                <p style={{ color: "var(--text-muted)", fontSize: "0.9em" }}>No history recorded yet.</p>
+              ) : (
+                events.map((ev) => (
+                  <div key={ev.id} style={{ padding: "10px 0", borderLeft: "2px solid var(--primary)", paddingLeft: "15px", position: "relative", marginBottom: "10px" }}>
+                    <div style={{ width: "10px", height: "10px", borderRadius: "50%", background: "var(--primary)", position: "absolute", left: "-6px", top: "15px" }}></div>
+                    <div style={{ fontSize: "0.85em", fontWeight: "bold" }}>
+                      Moved to {ev.new_stage}
+                    </div>
+                    <div style={{ fontSize: "0.75em", color: "var(--text-muted)" }}>
+                      {formatDate(ev.created_at)} • From {ev.old_stage || "None"}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
-          <div className="card" style={{ opacity: 0.5 }}>
-            <h2 style={{ fontSize: "1.2rem", marginBottom: "16px" }}>Activity Timeline</h2>
-            <p style={{ fontSize: "0.9em" }}>[Task S2-010 will build the timeline history here]</p>
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Contact Notes</h2>
+            <textarea name="contact_notes" value={form.contact_notes || ""} onChange={handleChange} onBlur={handleSubmit} rows="4" style={{ width: "100%" }} />
           </div>
 
         </div>
