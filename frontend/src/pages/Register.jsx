@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 
 const API_BASE = "http://127.0.0.1:8000"; 
 
@@ -8,6 +9,8 @@ export default function Register() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  
+  const { login } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -28,8 +31,15 @@ export default function Register() {
         return;
       }
 
-      setMessage("User registered successfully");
-      setTimeout(() => navigate("/login"), 1000);
+      // If the backend returns a token, log in immediately
+      if (data.access_token) {
+        login(data.access_token);
+        navigate("/");
+      } else {
+        // Fallback for backends that only return a success message
+        setMessage("User registered successfully");
+        setTimeout(() => navigate("/login"), 1000);
+      }
     } catch (error) {
       setMessage("Error connecting to server");
     } finally {

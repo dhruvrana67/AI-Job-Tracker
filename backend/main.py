@@ -96,25 +96,27 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
 
 @app.post("/register")
 def register(user: UserCreate):
+    # 1. Check if user exists
     result = supabase.table("users").select("email").eq("email", user.email).execute()
     if result.data:
         raise HTTPException(status_code=400, detail="Email already registered")
     
+    # 2. Hash and Save
     hashed = pwd_context.hash(user.password)
     supabase.table("users").insert({"email": user.email, "hashed_password": hashed}).execute()
     
-    # FIXED: Generate token immediately for "Instant Login"
+    # 3. 🔥 NEW: Generate token immediately
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     token = jwt.encode(
         {"sub": user.email, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM
     )
     
+    # 4. Return the token so the frontend can log them in
     return {
         "message": "User registered successfully",
         "access_token": token,
         "token_type": "bearer"
     }
-
 @app.post("/login")
 def login(user: UserCreate):
     result = supabase.table("users").select("*").eq("email", user.email).execute()
