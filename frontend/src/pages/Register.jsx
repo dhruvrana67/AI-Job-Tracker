@@ -1,91 +1,78 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-const API_BASE = "http://127.0.0.1:8000"; // 🔥 change to Render URL later
+const API_BASE = "http://127.0.0.1:8000"; 
 
 export default function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(false); // 1. Added loading state
+  const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage("");
-    setIsLoading(true); // 2. Trigger loading (greys out/disables the form)
-
-    if (!email || !password) {
-      setMessage("Please fill all fields");
-      setIsLoading(false); // Turn off if validation fails early
-      return;
-    }
+    setIsLoading(true);
 
     try {
       const res = await fetch(`${API_BASE}/register`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
 
       const data = await res.json();
-
       if (!res.ok) {
         setMessage(data.detail || "Registration failed");
         return;
       }
 
       setMessage("User registered successfully");
-
-      // 🔁 redirect after success
-      setTimeout(() => {
-        navigate("/login");
-      }, 1000);
-
+      setTimeout(() => navigate("/login"), 1000);
     } catch (error) {
-      console.error(error);
       setMessage("Error connecting to server");
     } finally {
-      // 3. THE FAILSAFE: This always runs, preventing the infinite stuck screen
       setIsLoading(false);
     }
   };
 
   return (
-    <div style={{ marginTop: "40px", padding: "40px" }}>
-      <h2>Register</h2>
+    <div style={{ minHeight: "100svh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg)" }}>
+      <div className="card" style={{ width: "360px" }}>
+        <h1 style={{ marginBottom: "4px" }}>Create Account</h1>
+        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "24px" }}>
+          Join us to start tracking your applications
+        </p>
+        
+        <form onSubmit={handleSubmit} className="form-group">
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            disabled={isLoading}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            disabled={isLoading}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          <button type="submit" disabled={isLoading}>
+            {isLoading ? "Registering..." : "Sign Up"}
+          </button>
+        </form>
 
-      <form onSubmit={handleSubmit}>
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
-          disabled={isLoading} // Disables input while loading
-        />
+        {message && <p className="msg-error" style={{ marginTop: "16px" }}>{message}</p>}
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
-          disabled={isLoading} // Disables input while loading
-        />
-
-        <button type="submit" disabled={isLoading}>
-          {isLoading ? "Signing Up..." : "Sign Up"}
-        </button>
-      </form>
-
-      {message && <p>{message}</p>}
-
-      <p>
-        Already have an account? <Link to="/login">Login</Link>
-      </p>
+        <p style={{ marginTop: "16px", fontSize: "14px", color: "var(--text-muted)" }}>
+          Already have an account? <Link to="/login">Login</Link>
+        </p>
+      </div>
     </div>
   );
 }
