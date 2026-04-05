@@ -40,7 +40,7 @@ export default function Register() {
   return (
     <div style={{ minHeight: "100svh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg)" }}>
       <div className="card" style={{ width: "360px" }}>
-        <h1 style={{ marginBottom: "4px" }}>Create Account</h1>
+        <h1 style={{ marginBottom: "4px" }}>Register</h1>
         <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "24px" }}>
           Join us to start tracking your applications
         </p>
