@@ -40,7 +40,7 @@ export default function Register() {
         setMessage("Account created! Redirecting to login...");
         setTimeout(() => navigate("/login"), 1500);
       }
-    } catch (error) {
+    } catch {
       setMessage("Error connecting to server");
     } finally {
       setIsLoading(false);

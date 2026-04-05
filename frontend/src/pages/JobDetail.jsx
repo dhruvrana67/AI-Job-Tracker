@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"; 
+import { useEffect, useState, useCallback } from "react"; 
 import { useParams, useNavigate } from "react-router-dom"; 
 import { useAuth } from "../context/AuthContext"; 
 
@@ -12,28 +12,21 @@ export default function JobDetail() {
     activity_date: "", deadline: "", contact_notes: "",
   });
   
-  // NEW: State for our timeline events
   const [events, setEvents] = useState([]);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
-  // Helper to make dates look pretty
   const formatDate = (isoStr) => {
     const date = new Date(isoStr);
     return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
-  const fetchJobData = async () => {
-    // If 'id' from useParams is undefined, we can't fetch anything!
-    if (!id || !token) {
-      console.error("Missing ID or Token:", { id, token });
-      return;
-    }
+  const fetchJobData = useCallback(async () => {
+    if (!id || !token) return;
     
     setIsLoading(true);
     try {
-      // Backend stays PLURAL: /jobs/
       const jobRes = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -47,11 +40,9 @@ export default function JobDetail() {
       if (jobRes.ok) {
         setForm(jobData);
       } else {
-        // If it's not okay, don't just redirect—let's see why
         setError(`Server error: ${jobRes.status}`);
       }
 
-      // Fetch Timeline Events
       const eventRes = await fetch(`http://127.0.0.1:8000/jobs/${id}/events`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -59,16 +50,16 @@ export default function JobDetail() {
         const eventData = await eventRes.json();
         setEvents(eventData);
       }
-
-    } catch (err) {
+    } catch {
       setError("Failed to connect to backend. Is the server running?");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [id, token]);
+
   useEffect(() => {
     fetchJobData();
-  }, [id, token]);
+  }, [fetchJobData]);
 
   const handleChange = (e) => {
     setSaved(false);
@@ -89,7 +80,6 @@ export default function JobDetail() {
 
       if (res.ok) {
         setSaved(true);
-        // Refresh events so the new transition shows up in the timeline immediately!
         fetchJobData();
         setTimeout(() => setSaved(false), 3000);
       }
@@ -121,15 +111,22 @@ export default function JobDetail() {
     <div className="page" style={{ maxWidth: "1000px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
         <button className="btn-secondary" onClick={() => navigate("/")}>&larr; Back</button>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Stage:</label>
-          <select value={form.stage || "Saved"} onChange={handleStageChange} className="select-pill">
-            <option value="Saved">Saved</option>
-            <option value="Applied">Applied</option>
-            <option value="Interviewing">Interviewing</option>
-            <option value="Offer">Offer</option>
-            <option value="Rejected">Rejected</option>
-          </select>
+        
+        {/* Added dynamic feedback for Lint and UX */}
+        <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
+          {saved && <span style={{ color: "var(--success)", fontSize: "0.9rem", fontWeight: "bold" }}>Changes Saved!</span>}
+          {error && <span style={{ color: "var(--error)", fontSize: "0.9rem" }}>{error}</span>}
+          
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Stage:</label>
+            <select value={form.stage || "Saved"} onChange={handleStageChange} className="select-pill">
+              <option value="Saved">Saved</option>
+              <option value="Applied">Applied</option>
+              <option value="Interviewing">Interviewing</option>
+              <option value="Offer">Offer</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -137,7 +134,6 @@ export default function JobDetail() {
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px", marginTop: "24px" }}>
         
-        {/* LEFT: Overview Panel */}
         <div className="card">
           <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Overview</h2>
           <form onSubmit={handleSubmit} className="form-group">
@@ -155,10 +151,8 @@ export default function JobDetail() {
           </form>
         </div>
 
-        {/* RIGHT: Timeline & Notes */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           
-          {/* REAL ACTIVITY TIMELINE (S2-010) */}
           <div className="card">
             <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Activity Timeline</h2>
             <div style={{ maxHeight: "300px", overflowY: "auto", paddingRight: "10px" }}>
