@@ -26,19 +26,19 @@ export default function Register() {
       });
 
       const data = await res.json();
+
       if (!res.ok) {
         setMessage(data.detail || "Registration failed");
         return;
       }
 
-      // If the backend returns a token, log in immediately
+      // Log in immediately if the backend provides a token
       if (data.access_token) {
         login(data.access_token);
         navigate("/");
       } else {
-        // Fallback for backends that only return a success message
-        setMessage("User registered successfully");
-        setTimeout(() => navigate("/login"), 1000);
+        setMessage("Account created! Redirecting to login...");
+        setTimeout(() => navigate("/login"), 1500);
       }
     } catch (error) {
       setMessage("Error connecting to server");
@@ -77,7 +77,11 @@ export default function Register() {
           </button>
         </form>
 
-        {message && <p className="msg-error" style={{ marginTop: "16px" }}>{message}</p>}
+        {message && (
+          <p className="msg-error" style={{ marginTop: "16px" }}>
+            {message}
+          </p>
+        )}
 
         <p style={{ marginTop: "16px", fontSize: "14px", color: "var(--text-muted)" }}>
           Already have an account? <Link to="/login">Login</Link>
