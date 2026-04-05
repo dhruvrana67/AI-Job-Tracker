@@ -25,30 +25,47 @@ export default function JobDetail() {
   };
 
   const fetchJobData = async () => {
-    if (!id || !token) return;
+    // If 'id' from useParams is undefined, we can't fetch anything!
+    if (!id || !token) {
+      console.error("Missing ID or Token:", { id, token });
+      return;
+    }
+    
     setIsLoading(true);
     try {
-      // Fetch Job Details
+      // Backend stays PLURAL: /jobs/
       const jobRes = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const jobData = await jobRes.json();
-      if (jobRes.ok) setForm(jobData);
 
-      // NEW: Fetch Timeline Events
+      if (jobRes.status === 404) {
+        setError("Job not found in database.");
+        return;
+      }
+
+      const jobData = await jobRes.json();
+      if (jobRes.ok) {
+        setForm(jobData);
+      } else {
+        // If it's not okay, don't just redirect—let's see why
+        setError(`Server error: ${jobRes.status}`);
+      }
+
+      // Fetch Timeline Events
       const eventRes = await fetch(`http://127.0.0.1:8000/jobs/${id}/events`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const eventData = await eventRes.json();
-      if (eventRes.ok) setEvents(eventData);
+      if (eventRes.ok) {
+        const eventData = await eventRes.json();
+        setEvents(eventData);
+      }
 
     } catch (err) {
-      setError("Failed to load data.");
+      setError("Failed to connect to backend. Is the server running?");
     } finally {
       setIsLoading(false);
     }
   };
-
   useEffect(() => {
     fetchJobData();
   }, [id, token]);

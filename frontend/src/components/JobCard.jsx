@@ -32,7 +32,7 @@ export default function JobCard({ job }) {
   return (
     <div 
       className="card" 
-      onClick={() => navigate(`/jobs/${job.id}`)} // Clicking anywhere opens details
+      onClick={() => navigate(`/job/${job.id}`)} // Clicking anywhere opens details
       style={{ 
         padding: "16px", 
         marginBottom: "16px", 
