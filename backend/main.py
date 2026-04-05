@@ -11,8 +11,10 @@ from passlib.context import CryptContext
 from pydantic import BaseModel
 from supabase import create_client, Client
 
+
 load_dotenv()
 
+# --- Configuration ---
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 hours
@@ -35,12 +37,14 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
 
+# --- Pydantic Models ---
+
 class Job(BaseModel):
     id: Optional[int] = None
     title: str
     company: str
     location: str
-    user_email: str
+    user_email: Optional[str] = None
     stage: str
     activity_date: str
     deadline: Optional[str] = None
@@ -84,59 +88,45 @@ class PasswordReset(BaseModel):
     new_password: str
 
 
-# In-memory store for short-lived reset tokens (15-minute expiry, no need to persist)
-reset_tokens: dict = {}
+# --- Mock Data ---
 
 job_postings: List[JobPosting] = [
     JobPosting(
-        id=1, title="Software Engineer", company="Google",
-        location="New York, NY", salary_range="$120k - $160k",
+        id=1, title="Software Engineer", company="One Piece Tech",
+        location="Remote", salary_range="$120k - $150k",
         job_type="Full-time",
-        description="Build and scale backend systems for Google Search."
+        description="Build the next generation of pirate tracking software."
     ),
     JobPosting(
-        id=2, title="Frontend Developer", company="Meta",
-        location="San Francisco, CA", salary_range="$110k - $150k",
-        job_type="Full-time",
-        description="Build React-based UIs for Facebook and Instagram products."
+        id=2, title="Frontend Developer", company="Gringotts",
+        location="London, UK", salary_range="£80k - £100k",
+        job_type="Contract",
+        description="Secure UI development for wizarding bank portals."
     ),
     JobPosting(
-        id=3, title="Data Engineer", company="Amazon",
-        location="Seattle, WA", salary_range="$115k - $145k",
+        id=3, title="Data Scientist", company="Capsule Corp",
+        location="West City", salary_range="$140k - $180k",
         job_type="Full-time",
-        description="Design and maintain data pipelines for AWS analytics."
+        description="Analyze dragon radar signals and energy fluctuations."
     ),
     JobPosting(
-        id=4, title="Backend Engineer", company="Stripe",
-        location="Remote", salary_range="$130k - $170k",
+        id=4, title="UI/UX Designer", company="Hooli",
+        location="Palo Alto, CA", salary_range="$110k - $140k",
         job_type="Full-time",
-        description="Develop payment infrastructure used by millions of businesses."
+        description="Designing the 'Box' interface for enterprise storage."
     ),
     JobPosting(
-        id=5, title="ML Engineer", company="OpenAI",
-        location="San Francisco, CA", salary_range="$150k - $200k",
+        id=5, title="Backend Engineer", company="Pied Piper",
+        location="Remote", salary_range="$130k - $165k",
         job_type="Full-time",
-        description="Train and deploy large-scale machine learning models."
-    ),
-    JobPosting(
-        id=6, title="DevOps Engineer", company="Netflix",
-        location="Los Gatos, CA", salary_range="$125k - $165k",
-        job_type="Full-time",
-        description="Maintain CI/CD pipelines and cloud infrastructure at scale."
-    ),
-    JobPosting(
-        id=7, title="iOS Developer", company="Apple",
-        location="Cupertino, CA", salary_range="$120k - $155k",
-        job_type="Full-time",
-        description="Build features for iOS apps used by over a billion users."
-    ),
-    JobPosting(
-        id=8, title="Security Engineer", company="Cloudflare",
-        location="Remote", salary_range="$115k - $150k",
-        job_type="Full-time",
-        description="Protect global network infrastructure from threats."
+        description="Optimizing middle-out compression algorithms."
     ),
 ]
+
+
+# --- Helpers ---
+
+reset_tokens: dict = {}
 
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
@@ -150,6 +140,8 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
         raise HTTPException(status_code=401, detail="Invalid token")
 
 
+# --- Auth Endpoints ---
+
 @app.get("/")
 def root():
     return {"message": "Job API running"}
@@ -160,9 +152,20 @@ def register(user: UserCreate):
     result = supabase.table("users").select("email").eq("email", user.email).execute()
     if result.data:
         raise HTTPException(status_code=400, detail="Email already registered")
+
     hashed = pwd_context.hash(user.password)
     supabase.table("users").insert({"email": user.email, "hashed_password": hashed}).execute()
-    return {"message": "User registered successfully"}
+
+    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    token = jwt.encode(
+        {"sub": user.email, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM
+    )
+
+    return {
+        "message": "User registered successfully",
+        "access_token": token,
+        "token_type": "bearer"
+    }
 
 
 @app.post("/login")
@@ -170,6 +173,7 @@ def login(user: UserCreate):
     result = supabase.table("users").select("*").eq("email", user.email).execute()
     if not result.data or not pwd_context.verify(user.password, result.data[0]["hashed_password"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     token = jwt.encode(
         {"sub": user.email, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM
@@ -203,6 +207,7 @@ def reset_password(body: PasswordReset):
         email = payload.get("sub")
     except JWTError:
         raise HTTPException(status_code=400, detail="Invalid or expired token")
+
     supabase.table("users").update(
         {"hashed_password": pwd_context.hash(body.new_password)}
     ).eq("email", email).execute()
@@ -216,14 +221,12 @@ def logout(_current_user: str = Depends(get_current_user)):
 
 
 @app.post("/settings/password")
-def change_password(
-    body: PasswordChangeRequest,
-    current_user: str = Depends(get_current_user)
-):
+def change_password(body: PasswordChangeRequest, current_user: str = Depends(get_current_user)):
     result = supabase.table("users").select("*").eq("email", current_user).execute()
     stored = result.data[0] if result.data else None
     if not stored or not pwd_context.verify(body.current_password, stored["hashed_password"]):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
+
     supabase.table("users").update(
         {"hashed_password": pwd_context.hash(body.new_password)}
     ).eq("email", current_user).execute()
@@ -275,15 +278,45 @@ def get_job(job_id: int, current_user: str = Depends(get_current_user)):
 
 @app.put("/jobs/{job_id}")
 def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
-    result = supabase.table("jobs").select("user_email").eq("id", job_id).execute()
+    result = supabase.table("jobs").select("user_email, stage").eq("id", job_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Job not found")
-    if result.data[0]["user_email"] != current_user:
+
+    old_job_data = result.data[0]
+    if old_job_data["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
+
     data = updated.model_dump(exclude={"id"})
     data["user_email"] = current_user
     update_result = supabase.table("jobs").update(data).eq("id", job_id).execute()
+
+    old_stage = old_job_data.get("stage")
+    new_stage = data.get("stage")
+
+    if old_stage != new_stage:
+        event_data = {
+            "job_id": job_id,
+            "event_type": "STAGE_CHANGE",
+            "old_stage": old_stage,
+            "new_stage": new_stage
+        }
+        supabase.table("job_events").insert(event_data).execute()
+
     return {"message": "Job updated successfully", "job": update_result.data[0]}
+
+
+@app.get("/jobs/{job_id}/events")
+def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
+    job_check = supabase.table("jobs").select("user_email").eq("id", job_id).execute()
+    if not job_check.data or job_check.data[0]["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+
+    result = supabase.table("job_events") \
+        .select("*") \
+        .eq("job_id", job_id) \
+        .order("created_at", desc=True) \
+        .execute()
+    return result.data
 
 
 @app.get("/postings")
@@ -297,11 +330,14 @@ def apply_to_posting(posting_id: int, current_user: str = Depends(get_current_us
     posting = next((p for p in job_postings if p.id == posting_id), None)
     if not posting:
         raise HTTPException(status_code=404, detail="Job posting not found")
+
     already_applied = supabase.table("jobs").select("id").eq("user_email", current_user).eq(
         "title", posting.title
     ).eq("company", posting.company).execute()
+
     if already_applied.data:
         raise HTTPException(status_code=400, detail="Already applied to this job")
+
     new_job = {
         "title": posting.title,
         "company": posting.company,

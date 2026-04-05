@@ -1,124 +1,185 @@
-import { useEffect, useState } from "react"; // Re-enabled useEffect
-import { useParams, useNavigate } from "react-router-dom"; // Re-enabled useParams
-import { useAuth } from "../context/AuthContext"; // Re-enabled useAuth
+import { useEffect, useState, useCallback } from "react"; 
+import { useParams, useNavigate } from "react-router-dom"; 
+import { useAuth } from "../context/AuthContext"; 
 
 export default function JobDetail() {
-  const { id } = useParams(); // Active
-  const { token } = useAuth(); // Active
-  const navigate = useNavigate();
+  const { id } = useParams(); 
+  const { token } = useAuth(); 
+  const navigate = useNavigate(); 
 
-  // 1. Initial state starts with Mock Data (Seed data)
   const [form, setForm] = useState({
-    title: "Software Engineer",
-    company: "One Piece Tech",
-    location: "New York, NY",
-    stage: "Interviewing",
-    activity_date: "2026-04-03",
-    deadline: "2026-04-15",
-    contact_notes: "Mock recruiter contact: Nami. Interview scheduled for Friday."
+    title: "", company: "", location: "", stage: "",
+    activity_date: "", deadline: "", contact_notes: "",
   });
-
+  
+  const [events, setEvents] = useState([]);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
-  // 2. REINSTATED: Fetch request to get real data from Supabase/Backend
-  useEffect(() => {
+  const formatDate = (isoStr) => {
+    const date = new Date(isoStr);
+    return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+
+  const fetchJobData = useCallback(async () => {
     if (!id || !token) return;
+    
+    setIsLoading(true);
+    try {
+      const jobRes = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
-    fetch(`http://127.0.0.1:8000/jobs/${id}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (res.status === 403) {
-          setError("Access denied: you do not own this job (403 Forbidden)");
-          return;
-        }
-        const data = await res.json();
-        if (!res.ok) { 
-          setError("Job not found"); 
-          return; 
-        }
-        setForm(data); // Overwrites mock data with real database data
-      })
-      .catch(() => setError("Failed to load job. Check your connection or backend server."));
+      if (jobRes.status === 404) {
+        setError("Job not found in database.");
+        return;
+      }
+
+      const jobData = await jobRes.json();
+      if (jobRes.ok) {
+        setForm(jobData);
+      } else {
+        setError(`Server error: ${jobRes.status}`);
+      }
+
+      const eventRes = await fetch(`http://127.0.0.1:8000/jobs/${id}/events`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (eventRes.ok) {
+        const eventData = await eventRes.json();
+        setEvents(eventData);
+      }
+    } catch {
+      setError("Failed to connect to backend. Is the server running?");
+    } finally {
+      setIsLoading(false);
+    }
   }, [id, token]);
+
+  useEffect(() => {
+    fetchJobData();
+  }, [fetchJobData]);
 
   const handleChange = (e) => {
     setSaved(false);
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  // 3. REINSTATED: Real handleSubmit to save changes to the database
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError("");
+  const handleStageChange = async (e) => {
+    const newStage = e.target.value;
+    const updatedForm = { ...form, stage: newStage };
+    setForm(updatedForm); 
     
     try {
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
-        headers: { 
-          "Content-Type": "application/json", 
-          Authorization: `Bearer ${token}` 
-        },
-        body: JSON.stringify(form),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(updatedForm), 
       });
 
-      if (res.status === 403) {
-        setError("Access denied: you do not own this job (403 Forbidden)");
-        return;
+      if (res.ok) {
+        setSaved(true);
+        fetchJobData();
+        setTimeout(() => setSaved(false), 3000);
       }
-
-      if (!res.ok) throw new Error("Failed to save changes");
-
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       setError(err.message);
     }
   };
 
-  if (error) return (
-    <div className="page">
-      <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
-        &larr; Back to Dashboard
-      </button>
-      <p className="msg-error">{error}</p>
-    </div>
-  );
+  const handleSubmit = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(form),
+      });
+      if (res.ok) {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 3000);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  if (isLoading) return <div className="page"><p style={{textAlign: "center"}}>Loading...</p></div>;
 
   return (
-    <div className="page">
-      <button className="btn-secondary" onClick={() => navigate("/")} style={{ marginBottom: "20px" }}>
-        &larr; Back
-      </button>
-      <h1>Edit Job</h1>
-
-      <div className="card">
-        <form onSubmit={handleSubmit} className="form-group">
-          <input name="title" placeholder="Job Title" value={form.title} onChange={handleChange} />
-          <input name="company" placeholder="Company" value={form.company} onChange={handleChange} />
-          <input name="location" placeholder="Location" value={form.location} onChange={handleChange} />
-          <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
-          <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
+    <div className="page" style={{ maxWidth: "1000px", margin: "0 auto" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+        <button className="btn-secondary" onClick={() => navigate("/")}>&larr; Back</button>
+        
+        {/* Added dynamic feedback for Lint and UX */}
+        <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
+          {saved && <span style={{ color: "var(--success)", fontSize: "0.9rem", fontWeight: "bold" }}>Changes Saved!</span>}
+          {error && <span style={{ color: "var(--error)", fontSize: "0.9rem" }}>{error}</span>}
           
-          {/* S2-007 Fields */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px", marginBottom: "10px" }}>
-            <label style={{ fontSize: "0.9em", color: "var(--text-muted)" }}>Deadline</label>
-            <input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} />
-            <textarea 
-              name="contact_notes" 
-              placeholder="Recruiter / Contact Notes" 
-              value={form.contact_notes || ""} 
-              onChange={handleChange} 
-              rows="3" 
-              style={{ padding: "10px", borderRadius: "4px", border: "1px solid #ccc", fontFamily: "inherit" }}
-            />
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Stage:</label>
+            <select value={form.stage || "Saved"} onChange={handleStageChange} className="select-pill">
+              <option value="Saved">Saved</option>
+              <option value="Applied">Applied</option>
+              <option value="Interviewing">Interviewing</option>
+              <option value="Offer">Offer</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <h1>{form.title} at {form.company}</h1>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px", marginTop: "24px" }}>
+        
+        <div className="card">
+          <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Overview</h2>
+          <form onSubmit={handleSubmit} className="form-group">
+            <label>Job Title</label>
+            <input name="title" value={form.title || ""} onChange={handleChange} />
+            <label>Company</label>
+            <input name="company" value={form.company || ""} onChange={handleChange} />
+            <label>Location</label>
+            <input name="location" value={form.location || ""} onChange={handleChange} />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div><label>Activity Date</label><input name="activity_date" type="date" value={form.activity_date || ""} onChange={handleChange} /></div>
+              <div><label>Deadline</label><input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} /></div>
+            </div>
+            <button type="submit" className="btn-primary" style={{ width: "100%", marginTop: "15px" }}>Save Details</button>
+          </form>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+          
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Activity Timeline</h2>
+            <div style={{ maxHeight: "300px", overflowY: "auto", paddingRight: "10px" }}>
+              {events.length === 0 ? (
+                <p style={{ color: "var(--text-muted)", fontSize: "0.9em" }}>No history recorded yet.</p>
+              ) : (
+                events.map((ev) => (
+                  <div key={ev.id} style={{ padding: "10px 0", borderLeft: "2px solid var(--primary)", paddingLeft: "15px", position: "relative", marginBottom: "10px" }}>
+                    <div style={{ width: "10px", height: "10px", borderRadius: "50%", background: "var(--primary)", position: "absolute", left: "-6px", top: "15px" }}></div>
+                    <div style={{ fontSize: "0.85em", fontWeight: "bold" }}>
+                      Moved to {ev.new_stage}
+                    </div>
+                    <div style={{ fontSize: "0.75em", color: "var(--text-muted)" }}>
+                      {formatDate(ev.created_at)} • From {ev.old_stage || "None"}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
-          <button type="submit" className="btn-primary" style={{ width: "100%" }}>Save Changes</button>
-        </form>
-        {saved && <p className="msg-success">Changes saved to database! ✔</p>}
-        {error && <p className="msg-error">{error}</p>}
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Contact Notes</h2>
+            <textarea name="contact_notes" value={form.contact_notes || ""} onChange={handleChange} onBlur={handleSubmit} rows="4" style={{ width: "100%" }} />
+          </div>
+
+        </div>
       </div>
     </div>
   );
