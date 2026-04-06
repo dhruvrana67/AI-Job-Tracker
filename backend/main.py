@@ -66,12 +66,23 @@ class UserCreate(BaseModel):
     password: str
 
 
+class Experience(BaseModel):
+    title: str = ""
+    company: str = ""
+    location: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    description: str = ""
+    is_current: bool = False
+
+
 class ProfileUpdate(BaseModel):
     name: str = ""
     bio: str = ""
     location: str = ""
     phone: str = ""
     linkedin: str = ""
+    experiences: List[Experience] = []
 
 
 class PasswordChangeRequest(BaseModel):
@@ -240,6 +251,7 @@ def get_profile(current_user: str = Depends(get_current_user)):
         return {}
     row = result.data[0]
     row.pop("user_email", None)
+    row["experiences"] = row.get("experiences") or []
     return row
 
 

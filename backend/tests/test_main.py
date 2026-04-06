@@ -74,3 +74,58 @@ def test_user_can_only_see_own_jobs():
     headers2 = {"Authorization": f"Bearer {token2}"}
     jobs = client.get("/jobs", headers=headers2).json()
     assert all(job["user_email"] != "user1@test.com" for job in jobs)
+
+
+def test_profile_experiences_round_trip():
+    client.post("/register", json={"email": "profile@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "profile@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    payload = {
+        "name": "Test User",
+        "bio": "Builder",
+        "location": "NYC",
+        "phone": "555-1212",
+        "linkedin": "https://linkedin.com/in/test",
+        "experiences": [
+            {
+                "title": "Software Engineer",
+                "company": "One Piece Tech",
+                "location": "Remote",
+                "start_date": "2024-01-01",
+                "end_date": "",
+                "description": "Built frontend features",
+                "is_current": True
+            }
+        ]
+    }
+
+    save_response = client.post("/profile", json=payload, headers=headers)
+    assert save_response.status_code == 200
+
+    profile_response = client.get("/profile", headers=headers)
+    assert profile_response.status_code == 200
+    assert profile_response.json()["experiences"] == payload["experiences"]
+
+
+def test_profile_defaults_experiences_to_empty_list():
+    client.post("/register", json={"email": "empty-profile@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "empty-profile@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    save_response = client.post("/profile", json={
+        "name": "",
+        "bio": "",
+        "location": "",
+        "phone": "",
+        "linkedin": ""
+    }, headers=headers)
+    assert save_response.status_code == 200
+
+    profile_response = client.get("/profile", headers=headers)
+    assert profile_response.status_code == 200
+    assert profile_response.json()["experiences"] == []

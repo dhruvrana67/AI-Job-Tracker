@@ -271,6 +271,29 @@ button.btn-danger {
   max-width: 400px;
 }
 
+.experience-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.experience-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-card) 92%, var(--accent) 8%);
+}
+
+@media (max-width: 640px) {
+  .experience-card {
+    flex-direction: column;
+  }
+}
+
 /* ── Status messages ───────────────────────────────── */
 .msg-success { color: var(--success); margin-top: 8px; font-size: 14px; }
 .msg-error   { color: var(--danger);  margin-top: 8px; font-size: 14px; }
