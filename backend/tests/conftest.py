@@ -67,6 +67,8 @@ class FakeQuery:
                 self._store[data["email"]] = data
             elif self._table == "profiles":
                 self._store[data["user_email"]] = data
+            elif self._table == "skills":
+                self._store[data["name"]] = data
             return FakeResult([data])
 
         if self._op == "update":
@@ -96,6 +98,7 @@ class FakeSupabase:
         self._users = {}
         self._profiles = {}
         self._jobs = {}
+        self._skills = {}
         self._job_counter = [0]
 
     def table(self, name):
@@ -103,6 +106,7 @@ class FakeSupabase:
             "users": self._users,
             "profiles": self._profiles,
             "jobs": self._jobs,
+            "skills": self._skills,
         }
         return FakeQuery(name, stores[name], self._job_counter)
 
@@ -110,6 +114,7 @@ class FakeSupabase:
         self._users.clear()
         self._profiles.clear()
         self._jobs.clear()
+        self._skills.clear()
         self._job_counter[0] = 0
 
 

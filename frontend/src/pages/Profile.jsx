@@ -29,6 +29,7 @@ const EMPTY_PROFILE = {
   linkedin: "",
   experiences: [],
   educations: [],
+  skills: [],
 };
 
 const BASELINE_FIELDS = ["name", "bio", "location", "phone", "linkedin"];
@@ -76,8 +77,12 @@ export default function Profile() {
   const [editingEducationIndex, setEditingEducationIndex] = useState(null);
   const [showExperienceForm, setShowExperienceForm] = useState(false);
   const [showEducationForm, setShowEducationForm] = useState(false);
+  const [showSkillsForm, setShowSkillsForm] = useState(false);
   const [experienceDraft, setExperienceDraft] = useState(EMPTY_EXPERIENCE);
   const [educationDraft, setEducationDraft] = useState(EMPTY_EDUCATION);
+  const [skillDraft, setSkillDraft] = useState("");
+  const [skillOptions, setSkillOptions] = useState([]);
+  const [editingSkillIndex, setEditingSkillIndex] = useState(null);
   const hasLoadedProfile = useRef(false);
   const profileRef = useRef(EMPTY_PROFILE);
   const persistProfileRef = useRef(null);
@@ -98,6 +103,7 @@ export default function Profile() {
             ...data,
             experiences: Array.isArray(data.experiences) ? data.experiences.map(normalizeExperience) : [],
             educations: Array.isArray(data.educations) ? data.educations.map(normalizeEducation) : [],
+            skills: Array.isArray(data.skills) ? data.skills : [],
           });
         }
         hasLoadedProfile.current = true;
@@ -105,6 +111,17 @@ export default function Profile() {
       .catch(() => {
         hasLoadedProfile.current = true;
       });
+  }, [token]);
+
+  useEffect(() => {
+    fetch("http://127.0.0.1:8000/skills", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        setSkillOptions(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {});
   }, [token]);
 
   const filledFields = BASELINE_FIELDS.filter((field) => (profile[field] || "").trim() !== "");
@@ -143,6 +160,43 @@ export default function Profile() {
     setProfile(nextProfile);
     setSaved(true);
     setIsSaving(false);
+    return true;
+  };
+
+  const ensureSkillExists = async (skillName) => {
+    const normalizedSkill = skillName.trim();
+    if (!normalizedSkill) {
+      return false;
+    }
+
+    if (skillOptions.some((skill) => skill.toLowerCase() === normalizedSkill.toLowerCase())) {
+      return true;
+    }
+
+    const response = await fetch("http://127.0.0.1:8000/skills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: normalizedSkill }),
+    });
+
+    if (!response.ok) {
+      let detail = "Unable to create skill.";
+      try {
+        const errorData = await response.json();
+        detail = errorData.detail || detail;
+      } catch {
+        // Keep the fallback message if the response is not JSON.
+      }
+      setSaveError(detail);
+      return false;
+    }
+
+    setSkillOptions((currentOptions) => {
+      if (currentOptions.some((skill) => skill.toLowerCase() === normalizedSkill.toLowerCase())) {
+        return currentOptions;
+      }
+      return [...currentOptions, normalizedSkill].sort((a, b) => a.localeCompare(b));
+    });
     return true;
   };
 
@@ -194,6 +248,12 @@ export default function Profile() {
     }));
   };
 
+  const handleSkillDraftChange = (e) => {
+    setSaved(false);
+    setSaveError("");
+    setSkillDraft(e.target.value);
+  };
+
   const resetExperienceEditor = () => {
     setEditingIndex(null);
     setExperienceDraft(EMPTY_EXPERIENCE);
@@ -206,6 +266,12 @@ export default function Profile() {
     setShowEducationForm(false);
   };
 
+  const resetSkillsEditor = () => {
+    setSkillDraft("");
+    setEditingSkillIndex(null);
+    setShowSkillsForm(false);
+  };
+
   const handleStartExperience = () => {
     setEditingIndex(null);
     setExperienceDraft(EMPTY_EXPERIENCE);
@@ -216,6 +282,12 @@ export default function Profile() {
     setEditingEducationIndex(null);
     setEducationDraft(EMPTY_EDUCATION);
     setShowEducationForm(true);
+  };
+
+  const handleStartSkill = () => {
+    setSkillDraft("");
+    setEditingSkillIndex(null);
+    setShowSkillsForm(true);
   };
 
   const handleEditExperience = (index) => {
@@ -270,6 +342,32 @@ export default function Profile() {
     }
   };
 
+  const handleEditSkill = (index) => {
+    setEditingSkillIndex(index);
+    setSkillDraft(profile.skills[index] || "");
+    setShowSkillsForm(true);
+  };
+
+  const handleDeleteSkill = async (index) => {
+    setSaved(false);
+    setSaveError("");
+    const nextProfile = {
+      ...profile,
+      skills: profile.skills.filter((_, skillIndex) => skillIndex !== index),
+    };
+    const didSave = await persistProfile(nextProfile);
+
+    if (editingSkillIndex === index) {
+      resetSkillsEditor();
+    } else if (editingSkillIndex !== null && editingSkillIndex > index) {
+      setEditingSkillIndex((currentIndex) => currentIndex - 1);
+    }
+
+    if (!didSave) {
+      setProfile(profile);
+    }
+  };
+
   const handleExperienceSubmit = async (e) => {
     e.preventDefault();
 
@@ -313,6 +411,94 @@ export default function Profile() {
       resetEducationEditor();
     }
   };
+
+  const handleSkillSubmit = async (e) => {
+    e.preventDefault();
+
+    const normalizedSkill = skillDraft.trim();
+    if (!normalizedSkill) {
+      return;
+    }
+
+    const duplicateIndex = profile.skills.findIndex(
+      (skill, index) =>
+        index !== editingSkillIndex && skill.toLowerCase() === normalizedSkill.toLowerCase()
+    );
+    if (duplicateIndex !== -1) {
+      setSaveError("That skill is already on your profile.");
+      return;
+    }
+
+    setSaved(false);
+    setSaveError("");
+    const skillExists = await ensureSkillExists(normalizedSkill);
+    if (!skillExists) {
+      return;
+    }
+    const nextSkills = [...profile.skills];
+    if (editingSkillIndex !== null) {
+      nextSkills[editingSkillIndex] = normalizedSkill;
+    } else {
+      nextSkills.push(normalizedSkill);
+    }
+
+    const didSave = await persistProfile({ ...profile, skills: nextSkills });
+    if (didSave) {
+      resetSkillsEditor();
+    }
+  };
+
+  const addSkillFromSelection = async (selectedSkill) => {
+    const normalizedSkill = selectedSkill.trim();
+    if (!normalizedSkill) {
+      return;
+    }
+
+    const duplicateIndex = profile.skills.findIndex(
+      (skill, index) =>
+        index !== editingSkillIndex && skill.toLowerCase() === normalizedSkill.toLowerCase()
+    );
+    if (duplicateIndex !== -1) {
+      setSaveError("That skill is already on your profile.");
+      return;
+    }
+
+    setSaved(false);
+    setSaveError("");
+    const skillExists = await ensureSkillExists(normalizedSkill);
+    if (!skillExists) {
+      return;
+    }
+
+    const nextSkills = [...profile.skills];
+    if (editingSkillIndex !== null) {
+      nextSkills[editingSkillIndex] = normalizedSkill;
+    } else {
+      nextSkills.push(normalizedSkill);
+    }
+
+    const didSave = await persistProfile({ ...profile, skills: nextSkills });
+    if (didSave) {
+      resetSkillsEditor();
+    }
+  };
+
+  const filteredSkillSuggestions = [...new Set([...skillOptions, ...profile.skills])]
+    .filter((skill) => {
+      const matchesQuery = skillDraft.trim()
+        ? skill.toLowerCase().includes(skillDraft.trim().toLowerCase())
+        : true;
+      const alreadyAdded =
+        editingSkillIndex === null
+          ? profile.skills.some((profileSkill) => profileSkill.toLowerCase() === skill.toLowerCase())
+          : profile.skills.some(
+              (profileSkill, index) =>
+                index !== editingSkillIndex && profileSkill.toLowerCase() === skill.toLowerCase()
+            );
+      return matchesQuery && !alreadyAdded;
+    })
+    .slice(0, 8);
+  const shouldShowSkillSuggestions = skillDraft.trim().length > 0 && filteredSkillSuggestions.length > 0;
 
   return (
     <div className="page">
@@ -594,6 +780,106 @@ export default function Profile() {
               </div>
             </div>
           ))}
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: "24px" }}>
+        <div style={{ marginBottom: "16px" }}>
+          <div className="section-header">
+            <div>
+              <h2 style={{ marginBottom: "4px" }}>Skills</h2>
+              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                Search existing skills from the dropdown or add a new one if it is not listed.
+              </p>
+            </div>
+            <button type="button" onClick={handleStartSkill}>
+              Add Skill
+            </button>
+          </div>
+        </div>
+
+        {showSkillsForm && (
+          <form onSubmit={handleSkillSubmit} className="form-group" style={{ maxWidth: "100%", marginBottom: "20px" }}>
+            <div className="skills-search-wrap">
+              <input
+                name="skill"
+                placeholder="Search or add a skill"
+                value={skillDraft}
+                onChange={handleSkillDraftChange}
+                autoComplete="off"
+              />
+              {shouldShowSkillSuggestions && (
+                <div className="skills-dropdown">
+                  {filteredSkillSuggestions.map((skill) => (
+                    <button
+                      key={skill}
+                      type="button"
+                      className="skills-dropdown-item"
+                      onClick={() => addSkillFromSelection(skill)}
+                    >
+                      {skill}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {skillDraft.trim() && !filteredSkillSuggestions.some((skill) => skill.toLowerCase() === skillDraft.trim().toLowerCase()) && (
+              <p className="msg-info" style={{ marginTop: "0" }}>
+                Press add to create "{skillDraft.trim()}" as a new skill.
+              </p>
+            )}
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button type="submit">
+                {editingSkillIndex !== null ? "Update Skill" : "Add Skill"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={resetSkillsEditor}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          {profile.skills.length === 0 && (
+            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+              No skills added yet.
+            </p>
+          )}
+
+          {profile.skills.length > 0 && (
+            <div className="skills-list">
+              {profile.skills.map((skill, index) => (
+                <button
+                  key={`${skill}-${index}`}
+                  type="button"
+                  className="skill-chip"
+                  onClick={() => handleEditSkill(index)}
+                >
+                  <span>{skill}</span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="skill-chip-remove"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleDeleteSkill(index);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleDeleteSkill(index);
+                      }
+                    }}
+                  >
+                    x
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

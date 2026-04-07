@@ -87,6 +87,10 @@ class Education(BaseModel):
     is_current: bool = False
 
 
+class SkillCreate(BaseModel):
+    name: str
+
+
 class ProfileUpdate(BaseModel):
     name: str = ""
     bio: str = ""
@@ -95,6 +99,7 @@ class ProfileUpdate(BaseModel):
     linkedin: str = ""
     experiences: List[Experience] = []
     educations: List[Education] = []
+    skills: List[str] = []
 
 
 class PasswordChangeRequest(BaseModel):
@@ -268,7 +273,39 @@ def get_profile(current_user: str = Depends(get_current_user)):
     row.pop("user_email", None)
     row["experiences"] = row.get("experiences") or []
     row["educations"] = row.get("educations") or []
+    row["skills"] = row.get("skills") or []
     return row
+
+
+@app.get("/skills")
+def get_skills(_current_user: str = Depends(get_current_user)):
+    try:
+        result = supabase.table("skills").select("*").execute()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Skills fetch failed: {exc}")
+    names = sorted(
+        [row.get("name", "") for row in result.data if row.get("name")],
+        key=str.lower,
+    )
+    return names
+
+
+@app.post("/skills")
+def create_skill(skill: SkillCreate, _current_user: str = Depends(get_current_user)):
+    name = skill.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Skill name is required")
+
+    try:
+        existing = supabase.table("skills").select("*").eq("name", name).execute()
+        if existing.data:
+            return {"name": existing.data[0]["name"], "message": "Skill already exists"}
+
+        result = supabase.table("skills").insert({"name": name}).execute()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Skill creation failed: {exc}")
+
+    return {"name": result.data[0]["name"], "message": "Skill created successfully"}
 
 
 @app.post("/profile")
