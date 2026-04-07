@@ -373,6 +373,12 @@ button.btn-danger {
   font-weight: 700;
 }
 
+.career-preferences-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 @media (max-width: 640px) {
   .experience-card {
     flex-direction: column;

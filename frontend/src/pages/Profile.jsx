@@ -21,6 +21,15 @@ const EMPTY_EDUCATION = {
   description: "",
 };
 
+const EMPTY_CAREER_PREFERENCES = {
+  desired_roles: [],
+  preferred_locations: [],
+  employment_types: [],
+  work_setting: "",
+  salary_expectation: "",
+  notes: "",
+};
+
 const EMPTY_PROFILE = {
   name: "",
   bio: "",
@@ -30,6 +39,7 @@ const EMPTY_PROFILE = {
   experiences: [],
   educations: [],
   skills: [],
+  career_preferences: EMPTY_CAREER_PREFERENCES,
 };
 
 const BASELINE_FIELDS = ["name", "bio", "location", "phone", "linkedin"];
@@ -67,6 +77,27 @@ function normalizeEducation(education = {}) {
   };
 }
 
+function normalizeCareerPreferences(preferences = {}) {
+  return {
+    ...EMPTY_CAREER_PREFERENCES,
+    ...preferences,
+    desired_roles: Array.isArray(preferences.desired_roles) ? preferences.desired_roles : [],
+    preferred_locations: Array.isArray(preferences.preferred_locations) ? preferences.preferred_locations : [],
+    employment_types: Array.isArray(preferences.employment_types) ? preferences.employment_types : [],
+  };
+}
+
+function parseListInput(value) {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function formatListOutput(items) {
+  return items.join(", ");
+}
+
 export default function Profile() {
   const { token, email } = useAuth();
   const [profile, setProfile] = useState(EMPTY_PROFILE);
@@ -78,8 +109,10 @@ export default function Profile() {
   const [showExperienceForm, setShowExperienceForm] = useState(false);
   const [showEducationForm, setShowEducationForm] = useState(false);
   const [showSkillsForm, setShowSkillsForm] = useState(false);
+  const [showCareerPreferencesForm, setShowCareerPreferencesForm] = useState(false);
   const [experienceDraft, setExperienceDraft] = useState(EMPTY_EXPERIENCE);
   const [educationDraft, setEducationDraft] = useState(EMPTY_EDUCATION);
+  const [careerPreferencesDraft, setCareerPreferencesDraft] = useState(EMPTY_CAREER_PREFERENCES);
   const [skillDraft, setSkillDraft] = useState("");
   const [skillOptions, setSkillOptions] = useState([]);
   const [editingSkillIndex, setEditingSkillIndex] = useState(null);
@@ -104,6 +137,7 @@ export default function Profile() {
             experiences: Array.isArray(data.experiences) ? data.experiences.map(normalizeExperience) : [],
             educations: Array.isArray(data.educations) ? data.educations.map(normalizeEducation) : [],
             skills: Array.isArray(data.skills) ? data.skills : [],
+            career_preferences: normalizeCareerPreferences(data.career_preferences),
           });
         }
         hasLoadedProfile.current = true;
@@ -254,6 +288,15 @@ export default function Profile() {
     setSkillDraft(e.target.value);
   };
 
+  const handleCareerPreferencesDraftChange = (e) => {
+    setSaved(false);
+    setSaveError("");
+    setCareerPreferencesDraft((currentDraft) => ({
+      ...currentDraft,
+      [e.target.name]: e.target.value,
+    }));
+  };
+
   const resetExperienceEditor = () => {
     setEditingIndex(null);
     setExperienceDraft(EMPTY_EXPERIENCE);
@@ -272,6 +315,11 @@ export default function Profile() {
     setShowSkillsForm(false);
   };
 
+  const resetCareerPreferencesEditor = () => {
+    setCareerPreferencesDraft(normalizeCareerPreferences(profile.career_preferences));
+    setShowCareerPreferencesForm(false);
+  };
+
   const handleStartExperience = () => {
     setEditingIndex(null);
     setExperienceDraft(EMPTY_EXPERIENCE);
@@ -288,6 +336,11 @@ export default function Profile() {
     setSkillDraft("");
     setEditingSkillIndex(null);
     setShowSkillsForm(true);
+  };
+
+  const handleStartCareerPreferences = () => {
+    setCareerPreferencesDraft(normalizeCareerPreferences(profile.career_preferences));
+    setShowCareerPreferencesForm(true);
   };
 
   const handleEditExperience = (index) => {
@@ -368,6 +421,21 @@ export default function Profile() {
     }
   };
 
+  const handleDeleteCareerPreferences = async () => {
+    setSaved(false);
+    setSaveError("");
+    const nextProfile = {
+      ...profile,
+      career_preferences: EMPTY_CAREER_PREFERENCES,
+    };
+    const didSave = await persistProfile(nextProfile);
+
+    if (didSave) {
+      setCareerPreferencesDraft(EMPTY_CAREER_PREFERENCES);
+      setShowCareerPreferencesForm(false);
+    }
+  };
+
   const handleExperienceSubmit = async (e) => {
     e.preventDefault();
 
@@ -445,6 +513,31 @@ export default function Profile() {
     const didSave = await persistProfile({ ...profile, skills: nextSkills });
     if (didSave) {
       resetSkillsEditor();
+    }
+  };
+
+  const handleCareerPreferencesSubmit = async (e) => {
+    e.preventDefault();
+
+    const normalizedPreferences = {
+      desired_roles: parseListInput(careerPreferencesDraft.desired_roles),
+      preferred_locations: parseListInput(careerPreferencesDraft.preferred_locations),
+      employment_types: parseListInput(careerPreferencesDraft.employment_types),
+      work_setting: careerPreferencesDraft.work_setting.trim(),
+      salary_expectation: careerPreferencesDraft.salary_expectation.trim(),
+      notes: careerPreferencesDraft.notes.trim(),
+    };
+
+    setSaved(false);
+    setSaveError("");
+    const didSave = await persistProfile({
+      ...profile,
+      career_preferences: normalizedPreferences,
+    });
+
+    if (didSave) {
+      setCareerPreferencesDraft(normalizedPreferences);
+      setShowCareerPreferencesForm(false);
     }
   };
 
@@ -881,6 +974,145 @@ export default function Profile() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: "24px" }}>
+        <div style={{ marginBottom: "16px" }}>
+          <div className="section-header">
+            <div>
+              <h2 style={{ marginBottom: "4px" }}>Career Preferences</h2>
+              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                Add the roles, locations, and work setup you are targeting next.
+              </p>
+            </div>
+            <button type="button" onClick={handleStartCareerPreferences}>
+              {profile.career_preferences.desired_roles.length ||
+              profile.career_preferences.preferred_locations.length ||
+              profile.career_preferences.employment_types.length ||
+              profile.career_preferences.work_setting ||
+              profile.career_preferences.salary_expectation ||
+              profile.career_preferences.notes
+                ? "Edit Preferences"
+                : "Add Preferences"}
+            </button>
+          </div>
+        </div>
+
+        {showCareerPreferencesForm && (
+          <form onSubmit={handleCareerPreferencesSubmit} className="form-group" style={{ maxWidth: "100%", marginBottom: "20px" }}>
+            <label className="field-stack">
+              <span>Desired Roles</span>
+              <input
+                name="desired_roles"
+                placeholder="Software Engineer, Product Manager"
+                value={Array.isArray(careerPreferencesDraft.desired_roles) ? formatListOutput(careerPreferencesDraft.desired_roles) : careerPreferencesDraft.desired_roles}
+                onChange={handleCareerPreferencesDraftChange}
+              />
+            </label>
+            <label className="field-stack">
+              <span>Preferred Locations</span>
+              <input
+                name="preferred_locations"
+                placeholder="Remote, New York, NY"
+                value={Array.isArray(careerPreferencesDraft.preferred_locations) ? formatListOutput(careerPreferencesDraft.preferred_locations) : careerPreferencesDraft.preferred_locations}
+                onChange={handleCareerPreferencesDraftChange}
+              />
+            </label>
+            <label className="field-stack">
+              <span>Employment Types</span>
+              <input
+                name="employment_types"
+                placeholder="Full-time, Internship"
+                value={Array.isArray(careerPreferencesDraft.employment_types) ? formatListOutput(careerPreferencesDraft.employment_types) : careerPreferencesDraft.employment_types}
+                onChange={handleCareerPreferencesDraftChange}
+              />
+            </label>
+            <label className="field-stack">
+              <span>Work Setting</span>
+              <select
+                name="work_setting"
+                value={careerPreferencesDraft.work_setting}
+                onChange={handleCareerPreferencesDraftChange}
+              >
+                <option value="">Select a preference</option>
+                <option value="Remote">Remote</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="On-site">On-site</option>
+                <option value="Flexible">Flexible</option>
+              </select>
+            </label>
+            <label className="field-stack">
+              <span>Salary Expectation</span>
+              <input
+                name="salary_expectation"
+                placeholder="$100k+, Negotiable"
+                value={careerPreferencesDraft.salary_expectation}
+                onChange={handleCareerPreferencesDraftChange}
+              />
+            </label>
+            <label className="field-stack">
+              <span>Notes</span>
+              <textarea
+                name="notes"
+                placeholder="Team size, mission, industry, or anything else you care about"
+                rows="4"
+                value={careerPreferencesDraft.notes}
+                onChange={handleCareerPreferencesDraftChange}
+              />
+            </label>
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button type="submit">Save Preferences</button>
+              <button type="button" className="btn-secondary" onClick={resetCareerPreferencesEditor}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="career-preferences-summary">
+          {profile.career_preferences.desired_roles.length > 0 && (
+            <p><strong>Desired roles:</strong> {formatListOutput(profile.career_preferences.desired_roles)}</p>
+          )}
+          {profile.career_preferences.preferred_locations.length > 0 && (
+            <p><strong>Preferred locations:</strong> {formatListOutput(profile.career_preferences.preferred_locations)}</p>
+          )}
+          {profile.career_preferences.employment_types.length > 0 && (
+            <p><strong>Employment types:</strong> {formatListOutput(profile.career_preferences.employment_types)}</p>
+          )}
+          {profile.career_preferences.work_setting && (
+            <p><strong>Work setting:</strong> {profile.career_preferences.work_setting}</p>
+          )}
+          {profile.career_preferences.salary_expectation && (
+            <p><strong>Salary expectation:</strong> {profile.career_preferences.salary_expectation}</p>
+          )}
+          {profile.career_preferences.notes && (
+            <p><strong>Notes:</strong> {profile.career_preferences.notes}</p>
+          )}
+          {!profile.career_preferences.desired_roles.length &&
+            !profile.career_preferences.preferred_locations.length &&
+            !profile.career_preferences.employment_types.length &&
+            !profile.career_preferences.work_setting &&
+            !profile.career_preferences.salary_expectation &&
+            !profile.career_preferences.notes && (
+              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                No career preferences added yet.
+              </p>
+            )}
+        </div>
+
+        {(profile.career_preferences.desired_roles.length > 0 ||
+          profile.career_preferences.preferred_locations.length > 0 ||
+          profile.career_preferences.employment_types.length > 0 ||
+          profile.career_preferences.work_setting ||
+          profile.career_preferences.salary_expectation ||
+          profile.career_preferences.notes) && (
+          <div style={{ marginTop: "16px" }}>
+            <button type="button" className="btn-danger" onClick={handleDeleteCareerPreferences}>
+              Clear Preferences
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

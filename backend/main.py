@@ -91,6 +91,15 @@ class SkillCreate(BaseModel):
     name: str
 
 
+class CareerPreferences(BaseModel):
+    desired_roles: List[str] = []
+    preferred_locations: List[str] = []
+    employment_types: List[str] = []
+    work_setting: str = ""
+    salary_expectation: str = ""
+    notes: str = ""
+
+
 class ProfileUpdate(BaseModel):
     name: str = ""
     bio: str = ""
@@ -100,6 +109,7 @@ class ProfileUpdate(BaseModel):
     experiences: List[Experience] = []
     educations: List[Education] = []
     skills: List[str] = []
+    career_preferences: CareerPreferences = CareerPreferences()
 
 
 class PasswordChangeRequest(BaseModel):
@@ -274,6 +284,7 @@ def get_profile(current_user: str = Depends(get_current_user)):
     row["experiences"] = row.get("experiences") or []
     row["educations"] = row.get("educations") or []
     row["skills"] = row.get("skills") or []
+    row["career_preferences"] = row.get("career_preferences") or CareerPreferences().model_dump()
     return row
 
 
