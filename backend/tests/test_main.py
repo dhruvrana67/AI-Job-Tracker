@@ -129,3 +129,59 @@ def test_profile_defaults_experiences_to_empty_list():
     profile_response = client.get("/profile", headers=headers)
     assert profile_response.status_code == 200
     assert profile_response.json()["experiences"] == []
+
+
+def test_profile_educations_round_trip():
+    client.post("/register", json={"email": "education@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "education@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    payload = {
+        "name": "Student User",
+        "bio": "Learner",
+        "location": "Boston",
+        "phone": "555-3434",
+        "linkedin": "https://linkedin.com/in/student",
+        "educations": [
+            {
+                "school": "One Piece University",
+                "degree": "Bachelor of Science",
+                "field_of_study": "Computer Science",
+                "location": "Remote",
+                "start_date": "2022-08-01",
+                "end_date": "",
+                "description": "Focused on software engineering",
+                "is_current": True
+            }
+        ]
+    }
+
+    save_response = client.post("/profile", json=payload, headers=headers)
+    assert save_response.status_code == 200
+
+    profile_response = client.get("/profile", headers=headers)
+    assert profile_response.status_code == 200
+    assert profile_response.json()["educations"] == payload["educations"]
+
+
+def test_profile_defaults_educations_to_empty_list():
+    client.post("/register", json={"email": "empty-education@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "empty-education@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    save_response = client.post("/profile", json={
+        "name": "",
+        "bio": "",
+        "location": "",
+        "phone": "",
+        "linkedin": ""
+    }, headers=headers)
+    assert save_response.status_code == 200
+
+    profile_response = client.get("/profile", headers=headers)
+    assert profile_response.status_code == 200
+    assert profile_response.json()["educations"] == []
