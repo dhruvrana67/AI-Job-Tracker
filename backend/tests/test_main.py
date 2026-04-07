@@ -185,3 +185,64 @@ def test_profile_defaults_educations_to_empty_list():
     profile_response = client.get("/profile", headers=headers)
     assert profile_response.status_code == 200
     assert profile_response.json()["educations"] == []
+
+
+def test_profile_skills_round_trip():
+    client.post("/register", json={"email": "skills@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "skills@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    payload = {
+        "name": "Skilled User",
+        "bio": "Builder",
+        "location": "Remote",
+        "phone": "555-4545",
+        "linkedin": "https://linkedin.com/in/skills",
+        "skills": ["React", "FastAPI", "TypeScript"]
+    }
+
+    save_response = client.post("/profile", json=payload, headers=headers)
+    assert save_response.status_code == 200
+
+    profile_response = client.get("/profile", headers=headers)
+    assert profile_response.status_code == 200
+    assert profile_response.json()["skills"] == payload["skills"]
+
+
+def test_profile_defaults_skills_to_empty_list():
+    client.post("/register", json={"email": "empty-skills@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "empty-skills@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    save_response = client.post("/profile", json={
+        "name": "",
+        "bio": "",
+        "location": "",
+        "phone": "",
+        "linkedin": ""
+    }, headers=headers)
+    assert save_response.status_code == 200
+
+    profile_response = client.get("/profile", headers=headers)
+    assert profile_response.status_code == 200
+    assert profile_response.json()["skills"] == []
+
+
+def test_skills_catalog_round_trip():
+    client.post("/register", json={"email": "catalog@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "catalog@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post("/skills", json={"name": "React"}, headers=headers)
+    assert create_response.status_code == 200
+    assert create_response.json()["name"] == "React"
+
+    list_response = client.get("/skills", headers=headers)
+    assert list_response.status_code == 200
+    assert "React" in list_response.json()
