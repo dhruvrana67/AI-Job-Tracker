@@ -76,6 +76,17 @@ class Experience(BaseModel):
     is_current: bool = False
 
 
+class Education(BaseModel):
+    school: str = ""
+    degree: str = ""
+    field_of_study: str = ""
+    location: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    description: str = ""
+    is_current: bool = False
+
+
 class ProfileUpdate(BaseModel):
     name: str = ""
     bio: str = ""
@@ -83,6 +94,7 @@ class ProfileUpdate(BaseModel):
     phone: str = ""
     linkedin: str = ""
     experiences: List[Experience] = []
+    educations: List[Education] = []
 
 
 class PasswordChangeRequest(BaseModel):
@@ -246,12 +258,16 @@ def change_password(body: PasswordChangeRequest, current_user: str = Depends(get
 
 @app.get("/profile")
 def get_profile(current_user: str = Depends(get_current_user)):
-    result = supabase.table("profiles").select("*").eq("user_email", current_user).execute()
+    try:
+        result = supabase.table("profiles").select("*").eq("user_email", current_user).execute()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Profile fetch failed: {exc}")
     if not result.data:
         return {}
     row = result.data[0]
     row.pop("user_email", None)
     row["experiences"] = row.get("experiences") or []
+    row["educations"] = row.get("educations") or []
     return row
 
 
@@ -259,7 +275,10 @@ def get_profile(current_user: str = Depends(get_current_user)):
 def update_profile(profile: ProfileUpdate, current_user: str = Depends(get_current_user)):
     data = profile.model_dump()
     data["user_email"] = current_user
-    supabase.table("profiles").upsert(data, on_conflict="user_email").execute()
+    try:
+        supabase.table("profiles").upsert(data, on_conflict="user_email").execute()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Profile update failed: {exc}")
     return {"message": "Profile updated successfully"}
 
 

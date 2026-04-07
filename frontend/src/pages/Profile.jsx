@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 
 const EMPTY_EXPERIENCE = {
@@ -11,6 +11,16 @@ const EMPTY_EXPERIENCE = {
   is_current: false,
 };
 
+const EMPTY_EDUCATION = {
+  school: "",
+  degree: "",
+  field_of_study: "",
+  location: "",
+  start_date: "",
+  end_date: "",
+  description: "",
+};
+
 const EMPTY_PROFILE = {
   name: "",
   bio: "",
@@ -18,6 +28,7 @@ const EMPTY_PROFILE = {
   phone: "",
   linkedin: "",
   experiences: [],
+  educations: [],
 };
 
 const BASELINE_FIELDS = ["name", "bio", "location", "phone", "linkedin"];
@@ -47,12 +58,33 @@ function normalizeExperience(experience = {}) {
   };
 }
 
+function normalizeEducation(education = {}) {
+  return {
+    ...EMPTY_EDUCATION,
+    ...education,
+    end_date: education.end_date || "",
+  };
+}
+
 export default function Profile() {
   const { token, email } = useAuth();
   const [profile, setProfile] = useState(EMPTY_PROFILE);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
+  const [editingEducationIndex, setEditingEducationIndex] = useState(null);
+  const [showExperienceForm, setShowExperienceForm] = useState(false);
+  const [showEducationForm, setShowEducationForm] = useState(false);
   const [experienceDraft, setExperienceDraft] = useState(EMPTY_EXPERIENCE);
+  const [educationDraft, setEducationDraft] = useState(EMPTY_EDUCATION);
+  const hasLoadedProfile = useRef(false);
+  const profileRef = useRef(EMPTY_PROFILE);
+  const persistProfileRef = useRef(null);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   useEffect(() => {
     fetch("http://127.0.0.1:8000/profile", {
@@ -65,10 +97,14 @@ export default function Profile() {
             ...EMPTY_PROFILE,
             ...data,
             experiences: Array.isArray(data.experiences) ? data.experiences.map(normalizeExperience) : [],
+            educations: Array.isArray(data.educations) ? data.educations.map(normalizeEducation) : [],
           });
         }
+        hasLoadedProfile.current = true;
       })
-      .catch(() => {});
+      .catch(() => {
+        hasLoadedProfile.current = true;
+      });
   }, [token]);
 
   const filledFields = BASELINE_FIELDS.filter((field) => (profile[field] || "").trim() !== "");
@@ -76,11 +112,59 @@ export default function Profile() {
 
   const handleChange = (e) => {
     setSaved(false);
+    setSaveError("");
     setProfile((currentProfile) => ({ ...currentProfile, [e.target.name]: e.target.value }));
   };
 
+  const persistProfile = async (nextProfile) => {
+    setSaveError("");
+    setIsSaving(true);
+
+    const response = await fetch("http://127.0.0.1:8000/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(nextProfile),
+    });
+
+    if (!response.ok) {
+      let detail = "Unable to save profile.";
+      try {
+        const errorData = await response.json();
+        detail = errorData.detail || detail;
+      } catch {
+        // Keep the fallback message if the response is not JSON.
+      }
+      setSaved(false);
+      setSaveError(detail);
+      setIsSaving(false);
+      return false;
+    }
+
+    setProfile(nextProfile);
+    setSaved(true);
+    setIsSaving(false);
+    return true;
+  };
+
+  useEffect(() => {
+    persistProfileRef.current = persistProfile;
+  });
+
+  useEffect(() => {
+    if (!hasLoadedProfile.current) {
+      return undefined;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      persistProfileRef.current?.(profileRef.current);
+    }, 500);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [profile.name, profile.bio, profile.location, profile.phone, profile.linkedin]);
+
   const handleExperienceDraftChange = (e) => {
     setSaved(false);
+    setSaveError("");
     const { name, value, checked } = e.target;
 
     setExperienceDraft((currentDraft) => {
@@ -99,31 +183,94 @@ export default function Profile() {
     });
   };
 
+  const handleEducationDraftChange = (e) => {
+    setSaved(false);
+    setSaveError("");
+    const { name, value } = e.target;
+
+    setEducationDraft((currentDraft) => ({
+      ...currentDraft,
+      [name]: value,
+    }));
+  };
+
   const resetExperienceEditor = () => {
     setEditingIndex(null);
     setExperienceDraft(EMPTY_EXPERIENCE);
+    setShowExperienceForm(false);
+  };
+
+  const resetEducationEditor = () => {
+    setEditingEducationIndex(null);
+    setEducationDraft(EMPTY_EDUCATION);
+    setShowEducationForm(false);
+  };
+
+  const handleStartExperience = () => {
+    setEditingIndex(null);
+    setExperienceDraft(EMPTY_EXPERIENCE);
+    setShowExperienceForm(true);
+  };
+
+  const handleStartEducation = () => {
+    setEditingEducationIndex(null);
+    setEducationDraft(EMPTY_EDUCATION);
+    setShowEducationForm(true);
   };
 
   const handleEditExperience = (index) => {
     setEditingIndex(index);
     setExperienceDraft(normalizeExperience(profile.experiences[index]));
+    setShowExperienceForm(true);
   };
 
-  const handleDeleteExperience = (index) => {
+  const handleDeleteExperience = async (index) => {
     setSaved(false);
-    setProfile((currentProfile) => ({
-      ...currentProfile,
-      experiences: currentProfile.experiences.filter((_, experienceIndex) => experienceIndex !== index),
-    }));
+    setSaveError("");
+    const nextProfile = {
+      ...profile,
+      experiences: profile.experiences.filter((_, experienceIndex) => experienceIndex !== index),
+    };
+    const didSave = await persistProfile(nextProfile);
 
     if (editingIndex === index) {
       resetExperienceEditor();
     } else if (editingIndex !== null && editingIndex > index) {
       setEditingIndex((currentIndex) => currentIndex - 1);
     }
+
+    if (!didSave) {
+      setProfile(profile);
+    }
   };
 
-  const handleExperienceSubmit = (e) => {
+  const handleEditEducation = (index) => {
+    setEditingEducationIndex(index);
+    setEducationDraft(normalizeEducation(profile.educations[index]));
+    setShowEducationForm(true);
+  };
+
+  const handleDeleteEducation = async (index) => {
+    setSaved(false);
+    setSaveError("");
+    const nextProfile = {
+      ...profile,
+      educations: profile.educations.filter((_, educationIndex) => educationIndex !== index),
+    };
+    const didSave = await persistProfile(nextProfile);
+
+    if (editingEducationIndex === index) {
+      resetEducationEditor();
+    } else if (editingEducationIndex !== null && editingEducationIndex > index) {
+      setEditingEducationIndex((currentIndex) => currentIndex - 1);
+    }
+
+    if (!didSave) {
+      setProfile(profile);
+    }
+  };
+
+  const handleExperienceSubmit = async (e) => {
     e.preventDefault();
 
     if (!experienceDraft.title.trim() || !experienceDraft.company.trim()) {
@@ -131,29 +278,40 @@ export default function Profile() {
     }
 
     setSaved(false);
-    setProfile((currentProfile) => {
-      const nextExperiences = [...currentProfile.experiences];
+    setSaveError("");
+    const nextExperiences = [...profile.experiences];
+    if (editingIndex !== null) {
+      nextExperiences[editingIndex] = normalizeExperience(experienceDraft);
+    } else {
+      nextExperiences.push(normalizeExperience(experienceDraft));
+    }
 
-      if (editingIndex !== null) {
-        nextExperiences[editingIndex] = normalizeExperience(experienceDraft);
-      } else {
-        nextExperiences.push(normalizeExperience(experienceDraft));
-      }
-
-      return { ...currentProfile, experiences: nextExperiences };
-    });
-
-    resetExperienceEditor();
+    const didSave = await persistProfile({ ...profile, experiences: nextExperiences });
+    if (didSave) {
+      resetExperienceEditor();
+    }
   };
 
-  const handleSave = async (e) => {
+  const handleEducationSubmit = async (e) => {
     e.preventDefault();
-    await fetch("http://127.0.0.1:8000/profile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify(profile),
-    });
-    setSaved(true);
+
+    if (!educationDraft.school.trim() || !educationDraft.degree.trim()) {
+      return;
+    }
+
+    setSaved(false);
+    setSaveError("");
+    const nextEducations = [...profile.educations];
+    if (editingEducationIndex !== null) {
+      nextEducations[editingEducationIndex] = normalizeEducation(educationDraft);
+    } else {
+      nextEducations.push(normalizeEducation(educationDraft));
+    }
+
+    const didSave = await persistProfile({ ...profile, educations: nextEducations });
+    if (didSave) {
+      resetEducationEditor();
+    }
   };
 
   return (
@@ -176,7 +334,7 @@ export default function Profile() {
       </div>
 
       <div className="card" style={{ marginBottom: "24px" }}>
-        <form onSubmit={handleSave} className="form-group" style={{ maxWidth: "100%" }}>
+        <div className="form-group" style={{ maxWidth: "100%" }}>
           <input name="name" placeholder="Full Name" value={profile.name} onChange={handleChange} />
           <input name="bio" placeholder="Bio" value={profile.bio} onChange={handleChange} />
           <input name="location" placeholder="Location" value={profile.location} onChange={handleChange} />
@@ -185,87 +343,93 @@ export default function Profile() {
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", gap: "12px", flexWrap: "wrap" }}>
             <span style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-              {profile.experiences.length} experience{profile.experiences.length === 1 ? "" : "s"} ready to save
+              {isSaving ? "Saving..." : saved ? "All changes saved" : "Changes save automatically"}
             </span>
-            <button type="submit" style={{ width: "140px" }}>Save Profile</button>
           </div>
-        </form>
-        {saved && <p className="msg-success">Profile saved!</p>}
+        </div>
+        {saveError && <p className="msg-error">{saveError}</p>}
       </div>
 
       <div className="card" style={{ marginBottom: "24px" }}>
         <div style={{ marginBottom: "16px" }}>
-          <h2 style={{ marginBottom: "4px" }}>Experience</h2>
-          <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-            Add, edit, and remove your work history before saving the profile.
-          </p>
+          <div className="section-header">
+            <div>
+              <h2 style={{ marginBottom: "4px" }}>Experience</h2>
+              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                Add, edit, and remove your work history before saving the profile.
+              </p>
+            </div>
+            <button type="button" onClick={handleStartExperience}>
+              Add Experience
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleExperienceSubmit} className="form-group" style={{ maxWidth: "100%", marginBottom: "20px" }}>
-          <div className="experience-grid">
-            <input
-              name="title"
-              placeholder="Job Title"
-              value={experienceDraft.title}
-              onChange={handleExperienceDraftChange}
-            />
-            <input
-              name="company"
-              placeholder="Company"
-              value={experienceDraft.company}
-              onChange={handleExperienceDraftChange}
-            />
-            <input
-              name="location"
-              placeholder="Location"
-              value={experienceDraft.location}
-              onChange={handleExperienceDraftChange}
-            />
-            <input
-              name="start_date"
-              type="date"
-              value={experienceDraft.start_date}
-              onChange={handleExperienceDraftChange}
-            />
-            <input
-              name="end_date"
-              type="date"
-              value={experienceDraft.end_date}
-              onChange={handleExperienceDraftChange}
-              disabled={experienceDraft.is_current}
-            />
-          </div>
+        {showExperienceForm && (
+          <form onSubmit={handleExperienceSubmit} className="form-group" style={{ maxWidth: "100%", marginBottom: "20px" }}>
+            <div className="experience-grid">
+              <input
+                name="title"
+                placeholder="Job Title"
+                value={experienceDraft.title}
+                onChange={handleExperienceDraftChange}
+              />
+              <input
+                name="company"
+                placeholder="Company"
+                value={experienceDraft.company}
+                onChange={handleExperienceDraftChange}
+              />
+              <input
+                name="location"
+                placeholder="Location"
+                value={experienceDraft.location}
+                onChange={handleExperienceDraftChange}
+              />
+              <input
+                name="start_date"
+                type="date"
+                value={experienceDraft.start_date}
+                onChange={handleExperienceDraftChange}
+              />
+              <input
+                name="end_date"
+                type="date"
+                value={experienceDraft.end_date}
+                onChange={handleExperienceDraftChange}
+                disabled={experienceDraft.is_current}
+              />
+            </div>
 
-          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px", color: "var(--text-strong)" }}>
-            <input
-              name="is_current"
-              type="checkbox"
-              checked={experienceDraft.is_current}
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px", color: "var(--text-strong)" }}>
+              <input
+                name="is_current"
+                type="checkbox"
+                checked={experienceDraft.is_current}
+                onChange={handleExperienceDraftChange}
+                style={{ width: "auto" }}
+              />
+              I currently work here
+            </label>
+
+            <textarea
+              name="description"
+              placeholder="What did you work on?"
+              rows="4"
+              value={experienceDraft.description}
               onChange={handleExperienceDraftChange}
-              style={{ width: "auto" }}
             />
-            I currently work here
-          </label>
 
-          <textarea
-            name="description"
-            placeholder="What did you work on?"
-            rows="4"
-            value={experienceDraft.description}
-            onChange={handleExperienceDraftChange}
-          />
-
-          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-            <button type="submit">
-              {editingIndex !== null ? "Update Experience" : "Add Experience"}
-            </button>
-            {editingIndex !== null && (
-              <button type="button" className="btn-secondary" onClick={resetExperienceEditor}>
-                Cancel Edit
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button type="submit">
+                {editingIndex !== null ? "Update Experience" : "Add Experience"}
               </button>
-            )}
-          </div>
-        </form>
+              <button type="button" className="btn-secondary" onClick={resetExperienceEditor}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {profile.experiences.length === 0 && (
@@ -301,6 +465,130 @@ export default function Profile() {
                   Edit
                 </button>
                 <button type="button" className="btn-danger" onClick={() => handleDeleteExperience(index)}>
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: "24px" }}>
+        <div style={{ marginBottom: "16px" }}>
+          <div className="section-header">
+            <div>
+              <h2 style={{ marginBottom: "4px" }}>Education</h2>
+              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+                Add, edit, and remove your education history before saving the profile.
+              </p>
+            </div>
+            <button type="button" onClick={handleStartEducation}>
+              Add Education
+            </button>
+          </div>
+        </div>
+
+        {showEducationForm && (
+          <form onSubmit={handleEducationSubmit} className="form-group" style={{ maxWidth: "100%", marginBottom: "20px" }}>
+            <div className="experience-grid">
+              <input
+                name="school"
+                placeholder="School"
+                value={educationDraft.school}
+                onChange={handleEducationDraftChange}
+              />
+              <input
+                name="degree"
+                placeholder="Degree"
+                value={educationDraft.degree}
+                onChange={handleEducationDraftChange}
+              />
+              <input
+                name="field_of_study"
+                placeholder="Field of Study"
+                value={educationDraft.field_of_study}
+                onChange={handleEducationDraftChange}
+              />
+              <input
+                name="location"
+                placeholder="Location"
+                value={educationDraft.location}
+                onChange={handleEducationDraftChange}
+              />
+              <label className="field-stack">
+                <span>Start Month/Year</span>
+                <input
+                  name="start_date"
+                  type="month"
+                  value={educationDraft.start_date}
+                  onChange={handleEducationDraftChange}
+                />
+              </label>
+              <label className="field-stack">
+                <span>Expected End Month/Year</span>
+                <input
+                  name="end_date"
+                  type="month"
+                  value={educationDraft.end_date}
+                  onChange={handleEducationDraftChange}
+                />
+              </label>
+            </div>
+
+            <textarea
+              name="description"
+              placeholder="Highlights, coursework, honors, or activities"
+              rows="4"
+              value={educationDraft.description}
+              onChange={handleEducationDraftChange}
+            />
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <button type="submit">
+                {editingEducationIndex !== null ? "Update Education" : "Add Education"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={resetEducationEditor}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          {profile.educations.length === 0 && (
+            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+              No education entries yet.
+            </p>
+          )}
+
+          {profile.educations.map((education, index) => (
+            <div key={`${education.school}-${education.degree}-${index}`} className="experience-card">
+              <div style={{ flex: 1 }}>
+                <h3 style={{ marginBottom: "4px" }}>{education.school || "Untitled School"}</h3>
+                <p style={{ color: "var(--text-strong)", fontSize: "14px", marginBottom: "4px" }}>
+                  {education.degree || "Unknown Degree"}
+                  {education.field_of_study ? `, ${education.field_of_study}` : ""}
+                </p>
+                {(education.start_date || education.end_date) && (
+                  <p style={{ color: "var(--text-muted)", fontSize: "13px", marginBottom: "4px" }}>
+                    {formatExperienceDate(education.start_date) || "Start"} - {formatExperienceDate(education.end_date) || "Expected End"}
+                  </p>
+                )}
+                {education.location && (
+                  <p style={{ color: "var(--text-muted)", fontSize: "13px", marginBottom: "8px" }}>
+                    {education.location}
+                  </p>
+                )}
+                {education.description && (
+                  <p style={{ fontSize: "14px", whiteSpace: "pre-wrap" }}>{education.description}</p>
+                )}
+              </div>
+
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button type="button" className="btn-secondary" onClick={() => handleEditEducation(index)}>
+                  Edit
+                </button>
+                <button type="button" className="btn-danger" onClick={() => handleDeleteEducation(index)}>
                   Delete
                 </button>
               </div>
