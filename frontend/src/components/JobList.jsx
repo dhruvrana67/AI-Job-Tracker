@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import JobCard from "./JobCard";
 
+const API_BASE = "http://127.0.0.1:8000";
+
 export default function JobList({ refresh, query = "" }) {
   const [jobs, setJobs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -13,7 +15,7 @@ export default function JobList({ refresh, query = "" }) {
 
     setIsLoading(true);
 
-    const url = new URL("http://127.0.0.1:8000/jobs");
+    const url = new URL(`${API_BASE}/jobs`);
     if (query.trim()) {
       url.searchParams.set("q", query.trim());
     }
@@ -38,7 +40,11 @@ export default function JobList({ refresh, query = "" }) {
   }, [refresh, token, query]);
 
   if (isLoading) {
-    return <p style={{ color: "var(--text-muted)", textAlign: "center" }}>Loading your jobs...</p>;
+    return (
+      <p style={{ color: "var(--text-muted)", textAlign: "center" }}>
+        Loading your jobs...
+      </p>
+    );
   }
 
   if (jobs.length === 0) {
