@@ -16,25 +16,21 @@ class Job(BaseModel):
 
 
 class JobPosting(BaseModel):
-    # Use string IDs so internships and new-grad sources can be prefixed and avoid collisions
+    # Use string IDs so internships and new-grad sources can be prefixed
     id: str
 
     title: str
     company: str
     location: str
 
-    # Optional display fields
     description: str = ""
     salary_range: str = ""
     job_type: str = ""
 
-    # External apply link
     apply_url: str = ""
-
-    # Extra metadata for filters / labels
     category: str = ""
-    source: str = ""         # internships | new_grad
-    source_label: str = ""   # Human-friendly source label
+    source: str = ""
+    source_label: str = ""
 
 
 class UserCreate(BaseModel):
