@@ -168,6 +168,11 @@ input:focus, textarea:focus, select:focus {
   box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
 }
 
+.input-error {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 3px rgba(220,38,38,0.12) !important;
+}
+
 input::placeholder { color: var(--text-muted); }
 
 /* ── Buttons ───────────────────────────────────────── */
@@ -276,6 +281,40 @@ button.btn-danger {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.section-status {
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.section-status-idle {
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--bg-card) 90%, var(--border) 10%);
+}
+
+.section-status-saving {
+  color: var(--accent-dark);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--accent) 18%);
+}
+
+.section-status-saved {
+  color: var(--success);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--success) 18%);
+}
+
+.section-status-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--danger) 18%);
 }
 
 @media (max-width: 640px) {

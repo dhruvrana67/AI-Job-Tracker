@@ -43,6 +43,13 @@ const EMPTY_PROFILE = {
 };
 
 const BASELINE_FIELDS = ["name", "bio", "location", "phone", "linkedin"];
+const SECTION_KEYS = {
+  BASICS: "basics",
+  EXPERIENCE: "experience",
+  EDUCATION: "education",
+  SKILLS: "skills",
+  CAREER_PREFERENCES: "careerPreferences",
+};
 
 function formatExperienceDate(dateValue) {
   if (!dateValue) {
@@ -98,12 +105,174 @@ function formatListOutput(items) {
   return items.join(", ");
 }
 
+function isExperienceComplete(experience) {
+  return Boolean(
+    experience.title.trim() &&
+    experience.company.trim() &&
+    experience.start_date &&
+    (experience.is_current || experience.end_date)
+  );
+}
+
+function isEducationComplete(education) {
+  return Boolean(
+    education.school.trim() &&
+    education.degree.trim() &&
+    education.start_date &&
+    education.end_date
+  );
+}
+
+function getCareerPreferencesCompletedCount(preferences) {
+  return [
+    preferences.desired_roles.length > 0,
+    preferences.preferred_locations.length > 0,
+    preferences.employment_types.length > 0,
+    Boolean(preferences.work_setting),
+    Boolean(preferences.salary_expectation),
+    Boolean(preferences.notes),
+  ].filter(Boolean).length;
+}
+
+function createSectionState() {
+  return {
+    basics: { status: "idle", message: "Changes save automatically" },
+    experience: { status: "idle", message: "" },
+    education: { status: "idle", message: "" },
+    skills: { status: "idle", message: "" },
+    careerPreferences: { status: "idle", message: "" },
+  };
+}
+
+function validateProfileBasics(profile) {
+  const normalizedPhone = profile.phone.replace(/\D/g, "");
+  if (profile.phone.trim() && normalizedPhone.length !== 10) {
+    return "Phone number must contain exactly 10 digits.";
+  }
+
+  if (profile.linkedin.trim()) {
+    try {
+      new URL(profile.linkedin);
+    } catch {
+      return "LinkedIn must be a valid URL.";
+    }
+  }
+  return "";
+}
+
+function validateExperience(experience) {
+  if (!experience.title.trim()) {
+    return "Job title is required.";
+  }
+  if (!experience.company.trim()) {
+    return "Company is required.";
+  }
+  if (experience.start_date && experience.end_date && !experience.is_current && experience.end_date < experience.start_date) {
+    return "End date must be after the start date.";
+  }
+  return "";
+}
+
+function validateEducation(education) {
+  if (!education.school.trim()) {
+    return "School is required.";
+  }
+  if (!education.degree.trim()) {
+    return "Degree is required.";
+  }
+  if (education.start_date && education.end_date && education.end_date < education.start_date) {
+    return "Expected end month must be after the start month.";
+  }
+  return "";
+}
+
+function validateCareerPreferences(preferences) {
+  const hasAnyPreference =
+    preferences.desired_roles.length > 0 ||
+    preferences.preferred_locations.length > 0 ||
+    preferences.employment_types.length > 0 ||
+    Boolean(preferences.work_setting) ||
+    Boolean(preferences.salary_expectation) ||
+    Boolean(preferences.notes);
+
+  if (!hasAnyPreference) {
+    return "Add at least one preference or use Clear Preferences.";
+  }
+
+  return "";
+}
+
+function getBasicsFieldErrors(profile) {
+  const normalizedPhone = profile.phone.replace(/\D/g, "");
+  return {
+    phone: profile.phone.trim() && normalizedPhone.length !== 10,
+    linkedin: profile.linkedin.trim() && validateProfileBasics(profile) ? true : false,
+  };
+}
+
+function getExperienceFieldErrors(experience) {
+  return {
+    title: !experience.title.trim(),
+    company: !experience.company.trim(),
+    end_date: Boolean(
+      experience.start_date &&
+      experience.end_date &&
+      !experience.is_current &&
+      experience.end_date < experience.start_date
+    ),
+  };
+}
+
+function getEducationFieldErrors(education) {
+  return {
+    school: !education.school.trim(),
+    degree: !education.degree.trim(),
+    end_date: Boolean(education.start_date && education.end_date && education.end_date < education.start_date),
+  };
+}
+
+function getSkillFieldErrors(skillValue, profileSkills, editingSkillIndex) {
+  const normalizedSkill = skillValue.trim();
+  return {
+    skill: !normalizedSkill,
+    duplicate: profileSkills.some(
+      (skill, index) =>
+        index !== editingSkillIndex && skill.toLowerCase() === normalizedSkill.toLowerCase()
+    ),
+  };
+}
+
+function getCareerPreferencesFieldErrors(preferences) {
+  const hasAnyPreference =
+    preferences.desired_roles.length > 0 ||
+    preferences.preferred_locations.length > 0 ||
+    preferences.employment_types.length > 0 ||
+    Boolean(preferences.work_setting) ||
+    Boolean(preferences.salary_expectation) ||
+    Boolean(preferences.notes);
+
+  return {
+    desired_roles: !hasAnyPreference,
+    preferred_locations: !hasAnyPreference,
+    employment_types: !hasAnyPreference,
+    work_setting: !hasAnyPreference,
+    salary_expectation: !hasAnyPreference,
+    notes: false,
+  };
+}
+
 export default function Profile() {
   const { token, email } = useAuth();
   const [profile, setProfile] = useState(EMPTY_PROFILE);
-  const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
+  const [sectionState, setSectionState] = useState(createSectionState);
+  const [validationErrors, setValidationErrors] = useState({
+    basics: "",
+    experience: "",
+    education: "",
+    skills: "",
+    careerPreferences: "",
+  });
   const [editingIndex, setEditingIndex] = useState(null);
   const [editingEducationIndex, setEditingEducationIndex] = useState(null);
   const [showExperienceForm, setShowExperienceForm] = useState(false);
@@ -158,18 +327,44 @@ export default function Profile() {
       .catch(() => {});
   }, [token]);
 
-  const filledFields = BASELINE_FIELDS.filter((field) => (profile[field] || "").trim() !== "");
-  const completion = Math.round((filledFields.length / BASELINE_FIELDS.length) * 100);
+  const filledBasics = BASELINE_FIELDS.filter((field) => (profile[field] || "").trim() !== "").length;
+  const completedExperienceCount = profile.experiences.filter(isExperienceComplete).length;
+  const completedEducationCount = profile.educations.filter(isEducationComplete).length;
+  const completedCareerPreferences = getCareerPreferencesCompletedCount(profile.career_preferences);
+  const completedSkills = profile.skills.length > 0 ? 1 : 0;
+
+  const totalCompletionItems = BASELINE_FIELDS.length + 1 + 1 + 1 + 6;
+  const completedItems =
+    filledBasics +
+    (completedExperienceCount > 0 ? 1 : 0) +
+    (completedEducationCount > 0 ? 1 : 0) +
+    completedSkills +
+    completedCareerPreferences;
+  const completion = Math.round((completedItems / totalCompletionItems) * 100);
+
+  const setSectionFeedback = (section, status, message) => {
+    setSectionState((currentState) => ({
+      ...currentState,
+      [section]: { status, message },
+    }));
+  };
+
+  const clearSectionValidation = (section) => {
+    setValidationErrors((currentErrors) => ({
+      ...currentErrors,
+      [section]: "",
+    }));
+  };
 
   const handleChange = (e) => {
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.BASICS);
     setProfile((currentProfile) => ({ ...currentProfile, [e.target.name]: e.target.value }));
   };
 
-  const persistProfile = async (nextProfile) => {
+  const persistProfile = async (nextProfile, section = SECTION_KEYS.BASICS) => {
     setSaveError("");
-    setIsSaving(true);
+    setSectionFeedback(section, "saving", "Saving...");
 
     const response = await fetch("http://127.0.0.1:8000/profile", {
       method: "POST",
@@ -185,15 +380,13 @@ export default function Profile() {
       } catch {
         // Keep the fallback message if the response is not JSON.
       }
-      setSaved(false);
       setSaveError(detail);
-      setIsSaving(false);
+      setSectionFeedback(section, "error", detail);
       return false;
     }
 
     setProfile(nextProfile);
-    setSaved(true);
-    setIsSaving(false);
+    setSectionFeedback(section, "saved", "Saved");
     return true;
   };
 
@@ -243,16 +436,28 @@ export default function Profile() {
       return undefined;
     }
 
+    const basicsValidationError = validateProfileBasics(profileRef.current);
+    if (basicsValidationError) {
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        basics: basicsValidationError,
+      }));
+      setSectionFeedback(SECTION_KEYS.BASICS, "error", basicsValidationError);
+      return undefined;
+    }
+
+    clearSectionValidation(SECTION_KEYS.BASICS);
+
     const timeoutId = window.setTimeout(() => {
-      persistProfileRef.current?.(profileRef.current);
+      persistProfileRef.current?.(profileRef.current, SECTION_KEYS.BASICS);
     }, 500);
 
     return () => window.clearTimeout(timeoutId);
   }, [profile.name, profile.bio, profile.location, profile.phone, profile.linkedin]);
 
   const handleExperienceDraftChange = (e) => {
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.EXPERIENCE);
     const { name, value, checked } = e.target;
 
     setExperienceDraft((currentDraft) => {
@@ -272,8 +477,8 @@ export default function Profile() {
   };
 
   const handleEducationDraftChange = (e) => {
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.EDUCATION);
     const { name, value } = e.target;
 
     setEducationDraft((currentDraft) => ({
@@ -283,14 +488,14 @@ export default function Profile() {
   };
 
   const handleSkillDraftChange = (e) => {
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.SKILLS);
     setSkillDraft(e.target.value);
   };
 
   const handleCareerPreferencesDraftChange = (e) => {
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.CAREER_PREFERENCES);
     setCareerPreferencesDraft((currentDraft) => ({
       ...currentDraft,
       [e.target.name]: e.target.value,
@@ -350,13 +555,12 @@ export default function Profile() {
   };
 
   const handleDeleteExperience = async (index) => {
-    setSaved(false);
     setSaveError("");
     const nextProfile = {
       ...profile,
       experiences: profile.experiences.filter((_, experienceIndex) => experienceIndex !== index),
     };
-    const didSave = await persistProfile(nextProfile);
+    const didSave = await persistProfile(nextProfile, SECTION_KEYS.EXPERIENCE);
 
     if (editingIndex === index) {
       resetExperienceEditor();
@@ -376,13 +580,12 @@ export default function Profile() {
   };
 
   const handleDeleteEducation = async (index) => {
-    setSaved(false);
     setSaveError("");
     const nextProfile = {
       ...profile,
       educations: profile.educations.filter((_, educationIndex) => educationIndex !== index),
     };
-    const didSave = await persistProfile(nextProfile);
+    const didSave = await persistProfile(nextProfile, SECTION_KEYS.EDUCATION);
 
     if (editingEducationIndex === index) {
       resetEducationEditor();
@@ -402,13 +605,12 @@ export default function Profile() {
   };
 
   const handleDeleteSkill = async (index) => {
-    setSaved(false);
     setSaveError("");
     const nextProfile = {
       ...profile,
       skills: profile.skills.filter((_, skillIndex) => skillIndex !== index),
     };
-    const didSave = await persistProfile(nextProfile);
+    const didSave = await persistProfile(nextProfile, SECTION_KEYS.SKILLS);
 
     if (editingSkillIndex === index) {
       resetSkillsEditor();
@@ -422,13 +624,13 @@ export default function Profile() {
   };
 
   const handleDeleteCareerPreferences = async () => {
-    setSaved(false);
     setSaveError("");
     const nextProfile = {
       ...profile,
       career_preferences: EMPTY_CAREER_PREFERENCES,
     };
-    const didSave = await persistProfile(nextProfile);
+    clearSectionValidation(SECTION_KEYS.CAREER_PREFERENCES);
+    const didSave = await persistProfile(nextProfile, SECTION_KEYS.CAREER_PREFERENCES);
 
     if (didSave) {
       setCareerPreferencesDraft(EMPTY_CAREER_PREFERENCES);
@@ -438,13 +640,18 @@ export default function Profile() {
 
   const handleExperienceSubmit = async (e) => {
     e.preventDefault();
-
-    if (!experienceDraft.title.trim() || !experienceDraft.company.trim()) {
+    const experienceError = validateExperience(experienceDraft);
+    if (experienceError) {
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        experience: experienceError,
+      }));
+      setSectionFeedback(SECTION_KEYS.EXPERIENCE, "error", experienceError);
       return;
     }
 
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.EXPERIENCE);
     const nextExperiences = [...profile.experiences];
     if (editingIndex !== null) {
       nextExperiences[editingIndex] = normalizeExperience(experienceDraft);
@@ -452,7 +659,7 @@ export default function Profile() {
       nextExperiences.push(normalizeExperience(experienceDraft));
     }
 
-    const didSave = await persistProfile({ ...profile, experiences: nextExperiences });
+    const didSave = await persistProfile({ ...profile, experiences: nextExperiences }, SECTION_KEYS.EXPERIENCE);
     if (didSave) {
       resetExperienceEditor();
     }
@@ -460,13 +667,18 @@ export default function Profile() {
 
   const handleEducationSubmit = async (e) => {
     e.preventDefault();
-
-    if (!educationDraft.school.trim() || !educationDraft.degree.trim()) {
+    const educationError = validateEducation(educationDraft);
+    if (educationError) {
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        education: educationError,
+      }));
+      setSectionFeedback(SECTION_KEYS.EDUCATION, "error", educationError);
       return;
     }
 
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.EDUCATION);
     const nextEducations = [...profile.educations];
     if (editingEducationIndex !== null) {
       nextEducations[editingEducationIndex] = normalizeEducation(educationDraft);
@@ -474,7 +686,7 @@ export default function Profile() {
       nextEducations.push(normalizeEducation(educationDraft));
     }
 
-    const didSave = await persistProfile({ ...profile, educations: nextEducations });
+    const didSave = await persistProfile({ ...profile, educations: nextEducations }, SECTION_KEYS.EDUCATION);
     if (didSave) {
       resetEducationEditor();
     }
@@ -485,6 +697,12 @@ export default function Profile() {
 
     const normalizedSkill = skillDraft.trim();
     if (!normalizedSkill) {
+      const skillError = "Skill name is required.";
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        skills: skillError,
+      }));
+      setSectionFeedback(SECTION_KEYS.SKILLS, "error", skillError);
       return;
     }
 
@@ -493,12 +711,17 @@ export default function Profile() {
         index !== editingSkillIndex && skill.toLowerCase() === normalizedSkill.toLowerCase()
     );
     if (duplicateIndex !== -1) {
-      setSaveError("That skill is already on your profile.");
+      const skillError = "That skill is already on your profile.";
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        skills: skillError,
+      }));
+      setSectionFeedback(SECTION_KEYS.SKILLS, "error", skillError);
       return;
     }
 
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.SKILLS);
     const skillExists = await ensureSkillExists(normalizedSkill);
     if (!skillExists) {
       return;
@@ -510,7 +733,7 @@ export default function Profile() {
       nextSkills.push(normalizedSkill);
     }
 
-    const didSave = await persistProfile({ ...profile, skills: nextSkills });
+    const didSave = await persistProfile({ ...profile, skills: nextSkills }, SECTION_KEYS.SKILLS);
     if (didSave) {
       resetSkillsEditor();
     }
@@ -528,12 +751,22 @@ export default function Profile() {
       notes: careerPreferencesDraft.notes.trim(),
     };
 
-    setSaved(false);
+    const preferencesError = validateCareerPreferences(normalizedPreferences);
+    if (preferencesError) {
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        careerPreferences: preferencesError,
+      }));
+      setSectionFeedback(SECTION_KEYS.CAREER_PREFERENCES, "error", preferencesError);
+      return;
+    }
+
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.CAREER_PREFERENCES);
     const didSave = await persistProfile({
       ...profile,
       career_preferences: normalizedPreferences,
-    });
+    }, SECTION_KEYS.CAREER_PREFERENCES);
 
     if (didSave) {
       setCareerPreferencesDraft(normalizedPreferences);
@@ -552,12 +785,17 @@ export default function Profile() {
         index !== editingSkillIndex && skill.toLowerCase() === normalizedSkill.toLowerCase()
     );
     if (duplicateIndex !== -1) {
-      setSaveError("That skill is already on your profile.");
+      const skillError = "That skill is already on your profile.";
+      setValidationErrors((currentErrors) => ({
+        ...currentErrors,
+        skills: skillError,
+      }));
+      setSectionFeedback(SECTION_KEYS.SKILLS, "error", skillError);
       return;
     }
 
-    setSaved(false);
     setSaveError("");
+    clearSectionValidation(SECTION_KEYS.SKILLS);
     const skillExists = await ensureSkillExists(normalizedSkill);
     if (!skillExists) {
       return;
@@ -570,7 +808,7 @@ export default function Profile() {
       nextSkills.push(normalizedSkill);
     }
 
-    const didSave = await persistProfile({ ...profile, skills: nextSkills });
+    const didSave = await persistProfile({ ...profile, skills: nextSkills }, SECTION_KEYS.SKILLS);
     if (didSave) {
       resetSkillsEditor();
     }
@@ -592,6 +830,37 @@ export default function Profile() {
     })
     .slice(0, 8);
   const shouldShowSkillSuggestions = skillDraft.trim().length > 0 && filteredSkillSuggestions.length > 0;
+  const basicsFieldErrors = getBasicsFieldErrors(profile);
+  const experienceFieldErrors = getExperienceFieldErrors(experienceDraft);
+  const educationFieldErrors = getEducationFieldErrors(educationDraft);
+  const skillFieldErrors = getSkillFieldErrors(skillDraft, profile.skills, editingSkillIndex);
+  const normalizedCareerPreferencesDraft = {
+    desired_roles: Array.isArray(careerPreferencesDraft.desired_roles)
+      ? careerPreferencesDraft.desired_roles
+      : parseListInput(careerPreferencesDraft.desired_roles || ""),
+    preferred_locations: Array.isArray(careerPreferencesDraft.preferred_locations)
+      ? careerPreferencesDraft.preferred_locations
+      : parseListInput(careerPreferencesDraft.preferred_locations || ""),
+    employment_types: Array.isArray(careerPreferencesDraft.employment_types)
+      ? careerPreferencesDraft.employment_types
+      : parseListInput(careerPreferencesDraft.employment_types || ""),
+    work_setting: careerPreferencesDraft.work_setting || "",
+    salary_expectation: careerPreferencesDraft.salary_expectation || "",
+    notes: careerPreferencesDraft.notes || "",
+  };
+  const careerPreferencesFieldErrors = getCareerPreferencesFieldErrors(normalizedCareerPreferencesDraft);
+  const renderSectionStatus = (section) => {
+    const currentSection = sectionState[section];
+    if (!currentSection?.message) {
+      return null;
+    }
+
+    return (
+      <span className={`section-status section-status-${currentSection.status}`}>
+        {currentSection.message}
+      </span>
+    );
+  };
 
   return (
     <div className="page">
@@ -605,7 +874,7 @@ export default function Profile() {
       <div style={{ marginBottom: "24px" }}>
         <p style={{ marginBottom: "8px", fontSize: "14px" }}>
           Profile completion: <strong style={{ color: "var(--text-strong)" }}>{completion}%</strong>
-          <span style={{ color: "var(--text-muted)" }}> ({filledFields.length}/{BASELINE_FIELDS.length} fields)</span>
+          <span style={{ color: "var(--text-muted)" }}> ({completedItems}/{totalCompletionItems} items)</span>
         </p>
         <div className="progress-track">
           <div className={`progress-fill${completion === 100 ? " complete" : ""}`} style={{ width: `${completion}%` }} />
@@ -617,16 +886,27 @@ export default function Profile() {
           <input name="name" placeholder="Full Name" value={profile.name} onChange={handleChange} />
           <input name="bio" placeholder="Bio" value={profile.bio} onChange={handleChange} />
           <input name="location" placeholder="Location" value={profile.location} onChange={handleChange} />
-          <input name="phone" placeholder="Phone" value={profile.phone} onChange={handleChange} />
-          <input name="linkedin" placeholder="LinkedIn URL" value={profile.linkedin} onChange={handleChange} />
+          <input
+            name="phone"
+            placeholder="Phone"
+            value={profile.phone}
+            onChange={handleChange}
+            className={basicsFieldErrors.phone ? "input-error" : ""}
+          />
+          <input
+            name="linkedin"
+            placeholder="LinkedIn URL"
+            value={profile.linkedin}
+            onChange={handleChange}
+            className={basicsFieldErrors.linkedin ? "input-error" : ""}
+          />
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", gap: "12px", flexWrap: "wrap" }}>
-            <span style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-              {isSaving ? "Saving..." : saved ? "All changes saved" : "Changes save automatically"}
-            </span>
+            {renderSectionStatus(SECTION_KEYS.BASICS)}
           </div>
         </div>
-        {saveError && <p className="msg-error">{saveError}</p>}
+        {validationErrors.basics && <p className="msg-error">{validationErrors.basics}</p>}
+        {saveError && sectionState.basics.status === "error" && <p className="msg-error">{saveError}</p>}
       </div>
 
       <div className="card" style={{ marginBottom: "24px" }}>
@@ -635,12 +915,15 @@ export default function Profile() {
             <div>
               <h2 style={{ marginBottom: "4px" }}>Experience</h2>
               <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                Add, edit, and remove your work history before saving the profile.
+                Add, edit, and remove your work history.
               </p>
             </div>
-            <button type="button" onClick={handleStartExperience}>
-              Add Experience
-            </button>
+            <div className="section-actions">
+              {renderSectionStatus(SECTION_KEYS.EXPERIENCE)}
+              <button type="button" onClick={handleStartExperience}>
+                Add Experience
+              </button>
+            </div>
           </div>
         </div>
 
@@ -652,12 +935,14 @@ export default function Profile() {
                 placeholder="Job Title"
                 value={experienceDraft.title}
                 onChange={handleExperienceDraftChange}
+                className={experienceFieldErrors.title ? "input-error" : ""}
               />
               <input
                 name="company"
                 placeholder="Company"
                 value={experienceDraft.company}
                 onChange={handleExperienceDraftChange}
+                className={experienceFieldErrors.company ? "input-error" : ""}
               />
               <input
                 name="location"
@@ -677,6 +962,7 @@ export default function Profile() {
                 value={experienceDraft.end_date}
                 onChange={handleExperienceDraftChange}
                 disabled={experienceDraft.is_current}
+                className={experienceFieldErrors.end_date ? "input-error" : ""}
               />
             </div>
 
@@ -709,6 +995,8 @@ export default function Profile() {
             </div>
           </form>
         )}
+        {validationErrors.experience && <p className="msg-error">{validationErrors.experience}</p>}
+        {saveError && sectionState.experience.status === "error" && <p className="msg-error">{saveError}</p>}
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {profile.experiences.length === 0 && (
@@ -758,12 +1046,15 @@ export default function Profile() {
             <div>
               <h2 style={{ marginBottom: "4px" }}>Education</h2>
               <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                Add, edit, and remove your education history before saving the profile.
+                Add, edit, and remove your education history.
               </p>
             </div>
-            <button type="button" onClick={handleStartEducation}>
-              Add Education
-            </button>
+            <div className="section-actions">
+              {renderSectionStatus(SECTION_KEYS.EDUCATION)}
+              <button type="button" onClick={handleStartEducation}>
+                Add Education
+              </button>
+            </div>
           </div>
         </div>
 
@@ -775,12 +1066,14 @@ export default function Profile() {
                 placeholder="School"
                 value={educationDraft.school}
                 onChange={handleEducationDraftChange}
+                className={educationFieldErrors.school ? "input-error" : ""}
               />
               <input
                 name="degree"
                 placeholder="Degree"
                 value={educationDraft.degree}
                 onChange={handleEducationDraftChange}
+                className={educationFieldErrors.degree ? "input-error" : ""}
               />
               <input
                 name="field_of_study"
@@ -810,6 +1103,7 @@ export default function Profile() {
                   type="month"
                   value={educationDraft.end_date}
                   onChange={handleEducationDraftChange}
+                  className={educationFieldErrors.end_date ? "input-error" : ""}
                 />
               </label>
             </div>
@@ -832,6 +1126,8 @@ export default function Profile() {
             </div>
           </form>
         )}
+        {validationErrors.education && <p className="msg-error">{validationErrors.education}</p>}
+        {saveError && sectionState.education.status === "error" && <p className="msg-error">{saveError}</p>}
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {profile.educations.length === 0 && (
@@ -885,9 +1181,12 @@ export default function Profile() {
                 Search existing skills from the dropdown or add a new one if it is not listed.
               </p>
             </div>
-            <button type="button" onClick={handleStartSkill}>
-              Add Skill
-            </button>
+            <div className="section-actions">
+              {renderSectionStatus(SECTION_KEYS.SKILLS)}
+              <button type="button" onClick={handleStartSkill}>
+                Add Skill
+              </button>
+            </div>
           </div>
         </div>
 
@@ -900,6 +1199,7 @@ export default function Profile() {
                 value={skillDraft}
                 onChange={handleSkillDraftChange}
                 autoComplete="off"
+                className={skillFieldErrors.skill || skillFieldErrors.duplicate ? "input-error" : ""}
               />
               {shouldShowSkillSuggestions && (
                 <div className="skills-dropdown">
@@ -933,6 +1233,8 @@ export default function Profile() {
             </div>
           </form>
         )}
+        {validationErrors.skills && <p className="msg-error">{validationErrors.skills}</p>}
+        {saveError && sectionState.skills.status === "error" && <p className="msg-error">{saveError}</p>}
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {profile.skills.length === 0 && (
@@ -985,16 +1287,19 @@ export default function Profile() {
                 Add the roles, locations, and work setup you are targeting next.
               </p>
             </div>
-            <button type="button" onClick={handleStartCareerPreferences}>
-              {profile.career_preferences.desired_roles.length ||
-              profile.career_preferences.preferred_locations.length ||
-              profile.career_preferences.employment_types.length ||
-              profile.career_preferences.work_setting ||
-              profile.career_preferences.salary_expectation ||
-              profile.career_preferences.notes
-                ? "Edit Preferences"
-                : "Add Preferences"}
-            </button>
+            <div className="section-actions">
+              {renderSectionStatus(SECTION_KEYS.CAREER_PREFERENCES)}
+              <button type="button" onClick={handleStartCareerPreferences}>
+                {profile.career_preferences.desired_roles.length ||
+                profile.career_preferences.preferred_locations.length ||
+                profile.career_preferences.employment_types.length ||
+                profile.career_preferences.work_setting ||
+                profile.career_preferences.salary_expectation ||
+                profile.career_preferences.notes
+                  ? "Edit Preferences"
+                  : "Add Preferences"}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1007,6 +1312,7 @@ export default function Profile() {
                 placeholder="Software Engineer, Product Manager"
                 value={Array.isArray(careerPreferencesDraft.desired_roles) ? formatListOutput(careerPreferencesDraft.desired_roles) : careerPreferencesDraft.desired_roles}
                 onChange={handleCareerPreferencesDraftChange}
+                className={careerPreferencesFieldErrors.desired_roles ? "input-error" : ""}
               />
             </label>
             <label className="field-stack">
@@ -1016,6 +1322,7 @@ export default function Profile() {
                 placeholder="Remote, New York, NY"
                 value={Array.isArray(careerPreferencesDraft.preferred_locations) ? formatListOutput(careerPreferencesDraft.preferred_locations) : careerPreferencesDraft.preferred_locations}
                 onChange={handleCareerPreferencesDraftChange}
+                className={careerPreferencesFieldErrors.preferred_locations ? "input-error" : ""}
               />
             </label>
             <label className="field-stack">
@@ -1025,6 +1332,7 @@ export default function Profile() {
                 placeholder="Full-time, Internship"
                 value={Array.isArray(careerPreferencesDraft.employment_types) ? formatListOutput(careerPreferencesDraft.employment_types) : careerPreferencesDraft.employment_types}
                 onChange={handleCareerPreferencesDraftChange}
+                className={careerPreferencesFieldErrors.employment_types ? "input-error" : ""}
               />
             </label>
             <label className="field-stack">
@@ -1033,6 +1341,7 @@ export default function Profile() {
                 name="work_setting"
                 value={careerPreferencesDraft.work_setting}
                 onChange={handleCareerPreferencesDraftChange}
+                className={careerPreferencesFieldErrors.work_setting ? "input-error" : ""}
               >
                 <option value="">Select a preference</option>
                 <option value="Remote">Remote</option>
@@ -1048,6 +1357,7 @@ export default function Profile() {
                 placeholder="$100k+, Negotiable"
                 value={careerPreferencesDraft.salary_expectation}
                 onChange={handleCareerPreferencesDraftChange}
+                className={careerPreferencesFieldErrors.salary_expectation ? "input-error" : ""}
               />
             </label>
             <label className="field-stack">
@@ -1058,6 +1368,7 @@ export default function Profile() {
                 rows="4"
                 value={careerPreferencesDraft.notes}
                 onChange={handleCareerPreferencesDraftChange}
+                className={careerPreferencesFieldErrors.notes ? "input-error" : ""}
               />
             </label>
 
@@ -1069,6 +1380,8 @@ export default function Profile() {
             </div>
           </form>
         )}
+        {validationErrors.careerPreferences && <p className="msg-error">{validationErrors.careerPreferences}</p>}
+        {saveError && sectionState.careerPreferences.status === "error" && <p className="msg-error">{saveError}</p>}
 
         <div className="career-preferences-summary">
           {profile.career_preferences.desired_roles.length > 0 && (
