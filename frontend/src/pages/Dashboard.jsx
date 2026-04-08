@@ -1,7 +1,7 @@
 import JobList from "../components/JobList";
 import JobForm from "../components/JobForm";
-import { useState } from "react";
 import PageShell from "../components/PageShell";
+import { useState } from "react";
 
 export default function Dashboard() {
   const [refresh, setRefresh] = useState(false);
@@ -19,15 +19,10 @@ export default function Dashboard() {
   };
 
   return (
-<<<<<<< HEAD
-    <PageShell title="My Jobs">
-      <JobForm onJobCreated={() => setRefresh(!refresh)} />
-      <JobList refresh={refresh} />
-    </PageShell>
-=======
-    <div className="page">
-      <h1>My Jobs</h1>
-
+    <PageShell
+      title="My Jobs"
+      subtitle="Track your saved and applied jobs."
+    >
       <JobForm onJobCreated={() => setRefresh(!refresh)} />
 
       <div className="card" style={{ marginBottom: "24px" }}>
@@ -56,7 +51,6 @@ export default function Dashboard() {
       </div>
 
       <JobList refresh={refresh} query={searchQuery} />
-    </div>
->>>>>>> e82fd39 (Add external jobs feed for internships and new grad)
+    </PageShell>
   );
 }
