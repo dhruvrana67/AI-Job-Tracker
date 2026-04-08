@@ -11,7 +11,12 @@ router = APIRouter()
 @router.get("/profile")
 def get_profile(current_user: str = Depends(get_current_user)):
     try:
-        result = config.supabase.table("profiles").select("*").eq("user_email", current_user).execute()
+        result = (
+            config.supabase.table("profiles")
+            .select("*")
+            .eq("user_email", current_user)
+            .execute()
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Profile fetch failed: {exc}")
     if not result.data:
