@@ -1,21 +1,24 @@
-import { useState, useEffect } from "react"; 
-import { useAuth } from "../context/AuthContext"; 
+import { useState, useEffect } from "react";
+import { useAuth } from "../context/AuthContext";
 import JobCard from "./JobCard";
 
-export default function JobList({ refresh }) { 
-  // 1. Start with an empty array
+export default function JobList({ refresh, query = "" }) {
   const [jobs, setJobs] = useState([]);
-  // 2. Add a loading state
   const [isLoading, setIsLoading] = useState(true);
-  
-  const { token } = useAuth(); 
+
+  const { token } = useAuth();
 
   useEffect(() => {
     if (!token) return;
 
-    // Start loading
+    setIsLoading(true);
 
-    fetch("http://127.0.0.1:8000/jobs", {
+    const url = new URL("http://127.0.0.1:8000/jobs");
+    if (query.trim()) {
+      url.searchParams.set("q", query.trim());
+    }
+
+    fetch(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => {
@@ -23,29 +26,36 @@ export default function JobList({ refresh }) {
         return res.json();
       })
       .then((data) => {
-        if (Array.isArray(data)) {
-          setJobs(data);
-        }
+        setJobs(Array.isArray(data) ? data : []);
       })
-      .catch((err) => console.error("Failed to fetch jobs:", err))
+      .catch((err) => {
+        console.error("Failed to fetch jobs:", err);
+        setJobs([]);
+      })
       .finally(() => {
-        // Stop loading regardless of success or failure
-        setIsLoading(false); 
+        setIsLoading(false);
       });
-  }, [refresh, token]); 
+  }, [refresh, token, query]);
 
-  // 3. Show a brief loading message instead of mock data
   if (isLoading) {
     return <p style={{ color: "var(--text-muted)", textAlign: "center" }}>Loading your jobs...</p>;
   }
 
+  if (jobs.length === 0) {
+    return (
+      <p style={{ color: "var(--text-muted)" }}>
+        {query
+          ? `No jobs found for "${query}".`
+          : "No jobs yet. Add one above or browse job postings."}
+      </p>
+    );
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      {jobs.length === 0 ? (
-        <p style={{ color: "var(--text-muted)" }}>No jobs yet. Add one above or browse job postings.</p>
-      ) : (
-        jobs.map((job) => <JobCard key={job.id} job={job} />)
-      )}
+      {jobs.map((job) => (
+        <JobCard key={job.id} job={job} />
+      ))}
     </div>
   );
 }
