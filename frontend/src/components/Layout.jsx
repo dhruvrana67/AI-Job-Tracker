@@ -2,9 +2,9 @@ import Navbar from "./Navbar";
 
 export default function Layout({ children }) {
   return (
-    <div>
+    <div className="app-shell">
       <Navbar />
-      <main>{children}</main>
+      <main className="app-main">{children}</main>
     </div>
   );
 }

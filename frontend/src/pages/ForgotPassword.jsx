@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -32,29 +33,27 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div style={{ marginTop: "40px", padding: "40px" }}>
-      <h2>Forgot Password</h2>
+    <AuthShell title="Forgot Password" subtitle="Request a reset token for your account">
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="form-group">
         <input
           type="email"
           placeholder="Enter your email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
         />
         <button type="submit">Request Reset</button>
       </form>
 
-      {message && <p>{message}</p>}
+      {message && <p className={resetToken ? "msg-success" : "msg-error"}>{message}</p>}
 
       {resetToken && (
-        <div>
+        <div style={{ marginTop: "16px" }}>
           <p><strong>Reset Token:</strong></p>
           <textarea
             readOnly
             value={resetToken}
-            style={{ width: "100%", height: "80px", marginBottom: "10px" }}
+            style={{ width: "100%", height: "80px", marginBottom: "10px", marginTop: "8px" }}
           />
           <Link to={`/reset-password?token=${resetToken}`}>
             Click here to reset your password
@@ -65,6 +64,6 @@ export default function ForgotPassword() {
       <p style={{ marginTop: "20px" }}>
         <Link to="/login">Back to Login</Link>
       </p>
-    </div>
+    </AuthShell>
   );
 }

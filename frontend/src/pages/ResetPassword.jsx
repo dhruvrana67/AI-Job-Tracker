@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -34,25 +35,23 @@ export default function ResetPassword() {
   };
 
   return (
-    <div style={{ marginTop: "40px", padding: "40px" }}>
-      <h2>Reset Password</h2>
+    <AuthShell title="Reset Password" subtitle="Enter a new password to finish the reset flow">
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="form-group">
         <input
           type="password"
           placeholder="Enter new password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          style={{ display: "block", marginBottom: "10px" }}
         />
         <button type="submit">Reset Password</button>
       </form>
 
-      {message && <p>{message}</p>}
+      {message && <p className="msg-info">{message}</p>}
 
       <p style={{ marginTop: "20px" }}>
         <Link to="/login">Back to Login</Link>
       </p>
-    </div>
+    </AuthShell>
   );
 }

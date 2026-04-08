@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useNavigate } from "react-router-dom";
+import PageShell from "../components/PageShell";
 
 export default function Settings() {
   const { token, logout } = useAuth();
@@ -56,8 +57,7 @@ export default function Settings() {
   };
 
   return (
-    <div className="page">
-      <h1>Settings</h1>
+    <PageShell title="Settings">
 
       <div className="card" style={{ marginBottom: "24px" }}>
         <h2>Change Password</h2>
@@ -98,6 +98,6 @@ export default function Settings() {
         <h2>Account</h2>
         <button className="btn-danger" onClick={handleDeleteAccount}>Delete Account</button>
       </div>
-    </div>
+    </PageShell>
   );
 }
