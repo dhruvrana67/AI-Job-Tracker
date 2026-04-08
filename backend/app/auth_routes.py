@@ -6,7 +6,12 @@ from jose import JWTError, jwt
 from app import config
 from app.auth_utils import get_current_user
 from app.mock_data import reset_tokens
-from app.schemas import PasswordChangeRequest, PasswordReset, PasswordResetRequest, UserCreate
+from app.schemas import (
+    PasswordChangeRequest,
+    PasswordReset,
+    PasswordResetRequest,
+    UserCreate,
+)
 
 
 router = APIRouter()
@@ -24,10 +29,18 @@ def register(user: UserCreate):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     hashed = config.pwd_context.hash(user.password)
-    config.supabase.table("users").insert({"email": user.email, "hashed_password": hashed}).execute()
+    config.supabase.table("users").insert(
+        {"email": user.email, "hashed_password": hashed}
+    ).execute()
 
-    expire = datetime.now(timezone.utc) + timedelta(minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES)
-    token = jwt.encode({"sub": user.email, "exp": expire}, config.SECRET_KEY, algorithm=config.ALGORITHM)
+    expire = datetime.now(timezone.utc) + timedelta(
+        minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+    token = jwt.encode(
+        {"sub": user.email, "exp": expire},
+        config.SECRET_KEY,
+        algorithm=config.ALGORITHM,
+    )
 
     return {
         "message": "User registered successfully",
@@ -39,11 +52,19 @@ def register(user: UserCreate):
 @router.post("/login")
 def login(user: UserCreate):
     result = config.supabase.table("users").select("*").eq("email", user.email).execute()
-    if not result.data or not config.pwd_context.verify(user.password, result.data[0]["hashed_password"]):
+    if not result.data or not config.pwd_context.verify(
+        user.password, result.data[0]["hashed_password"]
+    ):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    expire = datetime.now(timezone.utc) + timedelta(minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES)
-    token = jwt.encode({"sub": user.email, "exp": expire}, config.SECRET_KEY, algorithm=config.ALGORITHM)
+    expire = datetime.now(timezone.utc) + timedelta(
+        minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+    token = jwt.encode(
+        {"sub": user.email, "exp": expire},
+        config.SECRET_KEY,
+        algorithm=config.ALGORITHM,
+    )
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -87,10 +108,14 @@ def logout(_current_user: str = Depends(get_current_user)):
 
 
 @router.post("/settings/password")
-def change_password(body: PasswordChangeRequest, current_user: str = Depends(get_current_user)):
+def change_password(
+    body: PasswordChangeRequest, current_user: str = Depends(get_current_user)
+):
     result = config.supabase.table("users").select("*").eq("email", current_user).execute()
     stored = result.data[0] if result.data else None
-    if not stored or not config.pwd_context.verify(body.current_password, stored["hashed_password"]):
+    if not stored or not config.pwd_context.verify(
+        body.current_password, stored["hashed_password"]
+    ):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     config.supabase.table("users").update(
