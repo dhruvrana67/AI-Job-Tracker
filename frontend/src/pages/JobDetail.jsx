@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react"; 
 import { useParams, useNavigate } from "react-router-dom"; 
 import { useAuth } from "../context/AuthContext"; 
+import PageShell from "../components/PageShell";
 
 export default function JobDetail() {
   const { id } = useParams(); 
@@ -105,10 +106,10 @@ export default function JobDetail() {
     }
   };
 
-  if (isLoading) return <div className="page"><p style={{textAlign: "center"}}>Loading...</p></div>;
+  if (isLoading) return <PageShell><p style={{textAlign: "center"}}>Loading...</p></PageShell>;
 
   return (
-    <div className="page" style={{ maxWidth: "1000px", margin: "0 auto" }}>
+    <PageShell maxWidth="1000px">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
         <button className="btn-secondary" onClick={() => navigate("/")}>&larr; Back</button>
         
@@ -181,6 +182,6 @@ export default function JobDetail() {
 
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 }

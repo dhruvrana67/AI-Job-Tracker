@@ -135,6 +135,18 @@ body {
   align-items: center;
 }
 
+.app-shell {
+  min-height: 100svh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  width: 100%;
+  flex: 1;
+}
+
 h1, h2, h3 {
   color: var(--text-strong);
   font-weight: 600;
@@ -219,6 +231,26 @@ button.btn-danger {
   width: 100%;
   margin: 0 auto;
   text-align: left;
+}
+
+.page-subtitle {
+  color: var(--text-muted);
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+
+.auth-page {
+  min-height: 100svh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 24px;
+}
+
+.auth-card {
+  width: min(100%, 380px);
 }
 
 /* ── Navbar ────────────────────────────────────────── */

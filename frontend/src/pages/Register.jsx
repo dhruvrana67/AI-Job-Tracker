@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import AuthShell from "../components/AuthShell";
 
 const API_BASE = "http://127.0.0.1:8000"; 
 
@@ -48,13 +49,7 @@ export default function Register() {
   };
 
   return (
-    <div style={{ minHeight: "100svh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg)" }}>
-      <div className="card" style={{ width: "360px" }}>
-        <h1 style={{ marginBottom: "4px" }}>Register</h1>
-        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "24px" }}>
-          Join us to start tracking your applications
-        </p>
-        
+    <AuthShell title="Register" subtitle="Join us to start tracking your applications">
         <form onSubmit={handleSubmit} className="form-group">
           <input
             type="email"
@@ -86,7 +81,6 @@ export default function Register() {
         <p style={{ marginTop: "16px", fontSize: "14px", color: "var(--text-muted)" }}>
           Already have an account? <Link to="/login">Login</Link>
         </p>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

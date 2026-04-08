@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import PageShell from "../components/PageShell";
 
 export default function BrowseJobs() {
   const { token } = useAuth();
@@ -66,11 +67,10 @@ export default function BrowseJobs() {
   };
 
   return (
-    <div className="page">
-      <h1>Browse Jobs</h1>
-      <p style={{ color: "var(--text-muted)", marginBottom: "20px" }}>
-        Discover new opportunities and add them to your tracker.
-      </p>
+    <PageShell
+      title="Browse Jobs"
+      subtitle="Discover new opportunities and add them to your tracker."
+    >
 
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         {postings.map((posting) => (
@@ -102,6 +102,6 @@ export default function BrowseJobs() {
           </div>
         ))}
       </div>
-    </div>
+    </PageShell>
   );
 }
