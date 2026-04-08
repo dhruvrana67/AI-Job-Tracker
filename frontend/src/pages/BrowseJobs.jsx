@@ -1,33 +1,18 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import PageShell from "../components/PageShell";
 
-// Local backend base URL
 const API_BASE = "http://127.0.0.1:8000";
 
 export default function BrowseJobs() {
   const { token } = useAuth();
 
-  // The jobs currently shown on the page
   const [postings, setPostings] = useState([]);
-
-  // Tracks which Apply buttons were clicked
   const [applied, setApplied] = useState({});
-
-  // What the user is typing in the search box
   const [draftSearch, setDraftSearch] = useState("");
-
-  // The actual search term sent to the backend
   const [searchQuery, setSearchQuery] = useState("");
-
-  // Source filter: all | internships | new_grad
   const [sourceFilter, setSourceFilter] = useState("all");
-
-  // Loading / error states
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-
-  // Used to force a reload after syncing the feed
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -61,7 +46,6 @@ export default function BrowseJobs() {
         }
 
         setPostings(Array.isArray(data) ? data : []);
-        console.log("Loaded postings:", Array.isArray(data) ? data.length : 0);
       } catch (err) {
         console.error("Failed to fetch postings:", err);
         setPostings([]);
@@ -144,10 +128,12 @@ export default function BrowseJobs() {
   };
 
   return (
-    <PageShell
-      title="Browse Jobs"
-      subtitle="Discover internships and new-grad opportunities and add them to your tracker."
-    >
+    <div className="page">
+      <h1>Browse Jobs</h1>
+      <p style={{ color: "var(--text-muted)", marginBottom: "20px" }}>
+        Discover internships and new-grad opportunities and add them to your tracker.
+      </p>
+
       <div className="card" style={{ marginBottom: "20px" }}>
         <form
           onSubmit={handleSearch}
@@ -319,6 +305,6 @@ export default function BrowseJobs() {
           </div>
         </>
       )}
-    </PageShell>
+    </div>
   );
 }

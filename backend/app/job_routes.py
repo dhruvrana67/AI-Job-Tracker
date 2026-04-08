@@ -37,7 +37,6 @@ def _as_text(value) -> str:
 
 def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
     source_label = "Internships" if source == "internships" else "New Grad"
-
     raw_id = item.get("id")
     posting_id = f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}"
 

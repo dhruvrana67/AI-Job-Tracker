@@ -4,7 +4,7 @@ import JobCard from "./JobCard";
 
 const API_BASE = "http://127.0.0.1:8000";
 
-export default function JobList({ refresh, query = "" }) {
+export default function JobList({ refresh, query = "", onJobsLoaded }) {
   const [jobs, setJobs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -28,16 +28,23 @@ export default function JobList({ refresh, query = "" }) {
         return res.json();
       })
       .then((data) => {
-        setJobs(Array.isArray(data) ? data : []);
+        const nextJobs = Array.isArray(data) ? data : [];
+        setJobs(nextJobs);
+        if (onJobsLoaded) {
+          onJobsLoaded(nextJobs);
+        }
       })
       .catch((err) => {
         console.error("Failed to fetch jobs:", err);
         setJobs([]);
+        if (onJobsLoaded) {
+          onJobsLoaded([]);
+        }
       })
       .finally(() => {
         setIsLoading(false);
       });
-  }, [refresh, token, query]);
+  }, [refresh, token, query, onJobsLoaded]);
 
   if (isLoading) {
     return (
