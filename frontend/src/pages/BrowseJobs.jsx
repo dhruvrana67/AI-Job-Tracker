@@ -31,7 +31,6 @@ export default function BrowseJobs() {
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
-    // Do not fetch until the user is logged in
     if (!token) return;
 
     const fetchPostings = async () => {
@@ -39,7 +38,6 @@ export default function BrowseJobs() {
       setError("");
 
       try {
-        // Build URL with optional search + source filter
         const url = new URL(`${API_BASE}/postings`);
 
         if (searchQuery.trim()) {
@@ -78,13 +76,10 @@ export default function BrowseJobs() {
 
   const handleSearch = (e) => {
     e.preventDefault();
-
-    // Commit whatever the user typed into the actual backend query
     setSearchQuery(draftSearch.trim());
   };
 
   const handleClear = () => {
-    // Reset everything back to the default feed
     setDraftSearch("");
     setSearchQuery("");
     setSourceFilter("all");
@@ -97,7 +92,6 @@ export default function BrowseJobs() {
     try {
       setError("");
 
-      // Ask backend to refresh its cached external job feed
       const res = await fetch(`${API_BASE}/postings/sync`, {
         method: "POST",
         headers: {
@@ -111,7 +105,6 @@ export default function BrowseJobs() {
         throw new Error(data.detail || "Failed to refresh postings feed");
       }
 
-      // Trigger a refetch after sync completes
       setRefreshTick((prev) => prev + 1);
     } catch (err) {
       console.error("Failed to refresh postings feed:", err);
@@ -120,10 +113,8 @@ export default function BrowseJobs() {
   };
 
   const handleApply = async (posting) => {
-    // Immediately update the button state for better UX
     setApplied((prev) => ({ ...prev, [posting.id]: true }));
 
-    // Open the real external application link right away
     if (posting.apply_url) {
       window.open(posting.apply_url, "_blank", "noopener,noreferrer");
     } else {
@@ -131,7 +122,6 @@ export default function BrowseJobs() {
     }
 
     try {
-      // Also save the role into the user's internal tracker
       const res = await fetch(
         `${API_BASE}/postings/${encodeURIComponent(posting.id)}/apply`,
         {
@@ -154,21 +144,10 @@ export default function BrowseJobs() {
   };
 
   return (
-<<<<<<< HEAD
     <PageShell
       title="Browse Jobs"
-      subtitle="Discover new opportunities and add them to your tracker."
+      subtitle="Discover internships and new-grad opportunities and add them to your tracker."
     >
-=======
-    <div className="page">
-      <h1>Browse Jobs</h1>
-
-      <p style={{ color: "var(--text-muted)", marginBottom: "20px" }}>
-        Discover internships and new-grad opportunities and add them to your tracker.
-      </p>
->>>>>>> e82fd39 (Add external jobs feed for internships and new grad)
-
-      {/* Search + filter + refresh controls */}
       <div className="card" style={{ marginBottom: "20px" }}>
         <form
           onSubmit={handleSearch}
@@ -216,7 +195,6 @@ export default function BrowseJobs() {
           </button>
         </form>
 
-        {/* Active filters / result summary */}
         <div style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>
           {searchQuery || sourceFilter !== "all" ? (
             <>
@@ -240,14 +218,9 @@ export default function BrowseJobs() {
           )}
         </div>
 
-        {/* Error message */}
         {error && <p className="msg-error">{error}</p>}
       </div>
-<<<<<<< HEAD
-    </PageShell>
-=======
 
-      {/* Loading state */}
       {isLoading ? (
         <p style={{ color: "var(--text-muted)" }}>Loading job feed...</p>
       ) : postings.length === 0 ? (
@@ -256,12 +229,10 @@ export default function BrowseJobs() {
         </p>
       ) : (
         <>
-          {/* Count so you can confirm the feed is really large */}
           <p style={{ color: "var(--text-muted)", marginBottom: "16px", fontSize: "14px" }}>
             {postings.length} posting{postings.length === 1 ? "" : "s"} found
           </p>
 
-          {/* Jobs list */}
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             {postings.map((posting) => (
               <div
@@ -275,7 +246,6 @@ export default function BrowseJobs() {
                 }}
               >
                 <div style={{ flex: 1 }}>
-                  {/* Job title */}
                   <div
                     style={{
                       fontWeight: 600,
@@ -286,7 +256,6 @@ export default function BrowseJobs() {
                     {posting.title}
                   </div>
 
-                  {/* Company + location */}
                   <div
                     style={{
                       color: "var(--text-muted)",
@@ -297,7 +266,6 @@ export default function BrowseJobs() {
                     {posting.company} &mdash; {posting.location || "Location not listed"}
                   </div>
 
-                  {/* Job description */}
                   <p
                     style={{
                       fontSize: "14px",
@@ -309,7 +277,6 @@ export default function BrowseJobs() {
                     {posting.description || "No description available."}
                   </p>
 
-                  {/* Compensation + job type */}
                   <span
                     style={{
                       fontSize: "13px",
@@ -325,7 +292,6 @@ export default function BrowseJobs() {
                     {posting.job_type || "Type not listed"}
                   </span>
 
-                  {/* Source + category */}
                   <div
                     style={{
                       color: "var(--text-muted)",
@@ -338,7 +304,6 @@ export default function BrowseJobs() {
                   </div>
                 </div>
 
-                {/* Apply button */}
                 <div style={{ marginLeft: "20px" }}>
                   <button
                     className={applied[posting.id] ? "btn-secondary" : ""}
@@ -354,7 +319,6 @@ export default function BrowseJobs() {
           </div>
         </>
       )}
-    </div>
->>>>>>> e82fd39 (Add external jobs feed for internships and new grad)
+    </PageShell>
   );
 }
