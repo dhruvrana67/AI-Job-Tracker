@@ -124,5 +124,5 @@ _fake_supabase = FakeSupabase()
 @pytest.fixture(autouse=True)
 def mock_supabase():
     _fake_supabase.reset()
-    with patch("main.supabase", _fake_supabase):
+    with patch("app.config.supabase", _fake_supabase), patch("main.supabase", _fake_supabase):
         yield _fake_supabase
