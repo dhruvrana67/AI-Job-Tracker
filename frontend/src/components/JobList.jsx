@@ -11,40 +11,51 @@ export default function JobList({ refresh, query = "", onJobsLoaded }) {
   const { token } = useAuth();
 
   useEffect(() => {
-    if (!token) return;
+  if (!token) return;
 
+  let cancelled = false;
+
+  async function fetchJobs() {
     setIsLoading(true);
 
-    const url = new URL(`${API_BASE}/jobs`);
-    if (query.trim()) {
-      url.searchParams.set("q", query.trim());
-    }
+    try {
+      const url = new URL(`${API_BASE}/jobs`);
+      if (query.trim()) {
+        url.searchParams.set("q", query.trim());
+      }
 
-    fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed to fetch");
-        return res.json();
-      })
-      .then((data) => {
-        const nextJobs = Array.isArray(data) ? data : [];
-        setJobs(nextJobs);
-        if (onJobsLoaded) {
-          onJobsLoaded(nextJobs);
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to fetch jobs:", err);
-        setJobs([]);
-        if (onJobsLoaded) {
-          onJobsLoaded([]);
-        }
-      })
-      .finally(() => {
-        setIsLoading(false);
+      const res = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${token}` },
       });
-  }, [refresh, token, query, onJobsLoaded]);
+
+      if (!res.ok) throw new Error("Failed to fetch");
+
+      const data = await res.json();
+      const nextJobs = Array.isArray(data) ? data : [];
+
+      if (!cancelled) {
+        setJobs(nextJobs);
+        if (onJobsLoaded) onJobsLoaded(nextJobs);
+      }
+    } catch (err) {
+      console.error("Failed to fetch jobs:", err);
+      if (!cancelled) {
+        setJobs([]);
+        if (onJobsLoaded) onJobsLoaded([]);
+      }
+    } finally {
+      if (!cancelled) {
+        setIsLoading(false);
+      }
+    }
+  }
+
+  fetchJobs();
+
+  return () => {
+    cancelled = true;
+  };
+}, [refresh, token, query, onJobsLoaded]);
 
   if (isLoading) {
     return (

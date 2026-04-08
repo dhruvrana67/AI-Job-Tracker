@@ -43,7 +43,9 @@ def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
     return JobPosting(
         id=posting_id,
         title=_as_text(item.get("title")) or "Untitled Role",
-        company=_as_text(item.get("company_name") or item.get("company")) or "Unknown Company",
+        company=_as_text(
+            item.get("company_name") or item.get("company")
+        ) or "Unknown Company",
         location=_as_text(item.get("location") or item.get("locations") or item.get("place")),
         description=_as_text(item.get("description") or item.get("notes")),
         salary_range=_as_text(item.get("salary_range") or item.get("salary") or item.get("compensation")),
