@@ -18,15 +18,12 @@ class Job(BaseModel):
 class JobPosting(BaseModel):
     # Use string IDs so internships and new-grad sources can be prefixed
     id: str
-
     title: str
     company: str
     location: str
-
     description: str = ""
     salary_range: str = ""
     job_type: str = ""
-
     apply_url: str = ""
     category: str = ""
     source: str = ""

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import JobCard from "./JobCard";
 
@@ -13,37 +13,53 @@ export default function JobList({ refresh, query = "", onJobsLoaded }) {
   useEffect(() => {
     if (!token) return;
 
-    setIsLoading(true);
+    let ignore = false;
 
-    const url = new URL(`${API_BASE}/jobs`);
-    if (query.trim()) {
-      url.searchParams.set("q", query.trim());
-    }
+    const fetchJobs = async () => {
+      try {
+        const url = new URL(`${API_BASE}/jobs`);
 
-    fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed to fetch");
-        return res.json();
-      })
-      .then((data) => {
+        if (query.trim()) {
+          url.searchParams.set("q", query.trim());
+        }
+
+        const res = await fetch(url.toString(), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+
+        if (!res.ok) {
+          throw new Error("Failed to fetch");
+        }
+
+        const data = await res.json();
         const nextJobs = Array.isArray(data) ? data : [];
-        setJobs(nextJobs);
-        if (onJobsLoaded) {
-          onJobsLoaded(nextJobs);
+
+        if (!ignore) {
+          setJobs(nextJobs);
+          if (onJobsLoaded) {
+            onJobsLoaded(nextJobs);
+          }
+          setIsLoading(false);
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         console.error("Failed to fetch jobs:", err);
-        setJobs([]);
-        if (onJobsLoaded) {
-          onJobsLoaded([]);
+
+        if (!ignore) {
+          setJobs([]);
+          if (onJobsLoaded) {
+            onJobsLoaded([]);
+          }
+          setIsLoading(false);
         }
-      })
-      .finally(() => {
-        setIsLoading(false);
-      });
+      }
+    };
+
+    setIsLoading(true);
+    fetchJobs();
+
+    return () => {
+      ignore = true;
+    };
   }, [refresh, token, query, onJobsLoaded]);
 
   if (isLoading) {
