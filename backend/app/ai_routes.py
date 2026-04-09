@@ -54,7 +54,10 @@ def _get_profile_for_user(current_user: str) -> Dict[str, Any]:
     if not has_resume_content:
         raise HTTPException(
             status_code=400,
-            detail="Add profile details like skills, education, or experience before generating a draft.",
+            detail=(
+                "Add profile details like skills, education, "
+                "or experience before generating a draft."
+            ),
         )
     return profile
 
@@ -177,11 +180,14 @@ def _build_local_resume_draft(profile: Dict[str, Any], job_context: Dict[str, st
     if profile.get("bio"):
         summary = profile["bio"].strip()
         lines.append(
-            f"{summary} Offering relevant experience and technical skills aligned with {role} opportunities at {company}."
+            f"{summary} Offering relevant experience and technical "
+            f"skills aligned with {role} opportunities at {company}."
         )
     else:
         lines.append(
-            f"Emerging candidate with relevant academic and practical experience prepared to contribute in {role} opportunities at {company}."
+            "Emerging candidate with relevant academic and practical "
+            f"experience prepared to contribute in {role} opportunities "
+            f"at {company}."
         )
 
     lines.append("")
@@ -246,9 +252,15 @@ def _build_local_resume_draft(profile: Dict[str, Any], job_context: Dict[str, st
             description = (experience.get("description") or "").strip()
             if description:
                 lines.append(f"- {description}")
-                lines.append(f"- Applied relevant skills and judgment in work aligned with {role} expectations.")
+                lines.append(
+                    "- Applied relevant skills and judgment in work "
+                    f"aligned with {role} expectations."
+                )
             else:
-                lines.append(f"- Contributed meaningful work in support of {header.lower()}.")
+                lines.append(
+                    "- Contributed meaningful work in support of "
+                    f"{header.lower()}."
+                )
             lines.append("")
     else:
         lines.append("Additional experience details available upon request.")
@@ -307,12 +319,20 @@ def _friendly_gemini_error(response: httpx.Response) -> str:
         if retry_after:
             return (
                 "Gemini quota is exhausted right now. "
-                f"Please retry in about {retry_after} seconds or check your Gemini quota and billing."
+                "Please retry in about "
+                f"{retry_after} seconds or check your Gemini quota "
+                "and billing."
             )
-        return "Gemini quota is exhausted right now. Please retry later or check your Gemini quota and billing."
+        return (
+            "Gemini quota is exhausted right now. Please retry later "
+            "or check your Gemini quota and billing."
+        )
 
     if status == "INVALID_ARGUMENT" and "API key not valid" in message:
-        return "Your Gemini API key is invalid. Update GEMINI_API_KEY in the repo root .env file and restart the backend."
+        return (
+            "Your Gemini API key is invalid. Update GEMINI_API_KEY "
+            "in the repo root .env file and restart the backend."
+        )
 
     if message:
         return f"Gemini request failed: {message}"

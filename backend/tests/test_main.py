@@ -446,7 +446,10 @@ def test_resume_draft_returns_friendly_quota_message(monkeypatch):
     def fail_generate(_prompt):
         raise HTTPException(
             status_code=502,
-            detail="Gemini quota is exhausted right now. Please retry later or check your Gemini quota and billing.",
+            detail=(
+                "Gemini quota is exhausted right now. Please retry later "
+                "or check your Gemini quota and billing."
+            ),
         )
 
     monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", fail_generate)
@@ -458,7 +461,8 @@ def test_resume_draft_returns_friendly_quota_message(monkeypatch):
 
     assert response.status_code == 502
     assert response.json()["detail"] == (
-        "Gemini quota is exhausted right now. Please retry later or check your Gemini quota and billing."
+        "Gemini quota is exhausted right now. Please retry later "
+        "or check your Gemini quota and billing."
     )
 
 
@@ -478,7 +482,8 @@ def test_invalid_api_key_message_is_human_readable():
     )
 
     assert _friendly_gemini_error(response) == (
-        "Your Gemini API key is invalid. Update GEMINI_API_KEY in the repo root .env file and restart the backend."
+        "Your Gemini API key is invalid. Update GEMINI_API_KEY "
+        "in the repo root .env file and restart the backend."
     )
 
 
