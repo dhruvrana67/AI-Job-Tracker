@@ -317,7 +317,7 @@ def test_resume_draft_requires_profile(monkeypatch):
     }).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", lambda prompt: "resume")
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", lambda prompt: "resume")
 
     response = client.post("/documents/resume-draft", json={
         "job_title": "Software Engineer Intern",
@@ -363,7 +363,7 @@ def test_resume_draft_uses_manual_job_context(monkeypatch):
         captured["prompt"] = prompt
         return "Resume User\nProfessional Summary\nTailored draft"
 
-    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", fake_generate)
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", fake_generate)
 
     response = client.post("/documents/resume-draft", json={
         "job_title": "Frontend Engineer Intern",
@@ -414,7 +414,7 @@ def test_resume_draft_can_use_tracked_job(monkeypatch):
 
     monkeypatch.setattr(
         ai_routes,
-        "_generate_resume_with_gemini",
+        "_generate_text_with_gemini",
         lambda prompt: "Tracked User\nExperience\nTailored for Harbor Labs",
     )
 
@@ -452,7 +452,7 @@ def test_resume_draft_returns_friendly_quota_message(monkeypatch):
             ),
         )
 
-    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", fail_generate)
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", fail_generate)
 
     response = client.post("/documents/resume-draft", json={
         "job_title": "Software Engineer",
@@ -528,7 +528,7 @@ def test_resume_draft_falls_back_when_model_output_is_too_short(monkeypatch):
         ]
     }, headers=headers)
 
-    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", lambda _prompt: "Jay Rana\n\n**")
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", lambda _prompt: "Jay Rana\n\n**")
 
     response = client.post("/documents/resume-draft", json={
         "job_title": "Software Engineer",
@@ -543,3 +543,104 @@ def test_resume_draft_falls_back_when_model_output_is_too_short(monkeypatch):
     assert "EXPERIENCE" in draft
     assert "SKILLS" in draft
     assert "PERSONAL INFORMATION" not in draft
+
+
+def test_cover_letter_draft_uses_manual_job_context(monkeypatch):
+    from app import ai_routes
+
+    client.post("/register", json={"email": "cover@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "cover@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/profile", json={
+        "name": "Cover User",
+        "bio": "Computer science student with full-stack project experience.",
+        "location": "New York, NY",
+        "phone": "5551234567",
+        "linkedin": "https://linkedin.com/in/cover-user",
+        "skills": ["React", "FastAPI"],
+        "experiences": [
+            {
+                "title": "Software Engineer Intern",
+                "company": "One Piece Tech",
+                "location": "Remote",
+                "start_date": "2024-06-01",
+                "end_date": "2024-08-01",
+                "description": "Built dashboards and API integrations",
+                "is_current": False
+            }
+        ]
+    }, headers=headers)
+
+    captured = {}
+
+    def fake_generate(prompt):
+        captured["prompt"] = prompt
+        return (
+            "Dear Hiring Team at Acme,\n\n"
+            "I am excited to apply for the Frontend Engineer Intern role.\n\n"
+            "Sincerely,\nCover User"
+        )
+
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", fake_generate)
+
+    response = client.post("/documents/cover-letter-draft", json={
+        "job_title": "Frontend Engineer Intern",
+        "company": "Acme",
+        "description": "Build polished user interfaces",
+    }, headers=headers)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "Dear Hiring Team at Acme" in payload["cover_letter_draft"]
+    assert payload["based_on_job"]["company"] == "Acme"
+    assert "Frontend Engineer Intern" in captured["prompt"]
+
+
+def test_cover_letter_falls_back_when_model_output_is_too_short(monkeypatch):
+    from app import ai_routes
+
+    client.post("/register", json={"email": "cover-fallback@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "cover-fallback@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/profile", json={
+        "name": "Jay Rana",
+        "bio": "CS student building full-stack applications.",
+        "location": "NJ",
+        "phone": "1234567890",
+        "linkedin": "https://linkedin.com/in/jayrana",
+        "skills": ["React"],
+        "experiences": [
+            {
+                "title": "Teaching Assistant",
+                "company": "State University",
+                "location": "NJ",
+                "start_date": "2025-01",
+                "end_date": "",
+                "description": "Supported students in programming assignments and debugging.",
+                "is_current": True
+            }
+        ]
+    }, headers=headers)
+
+    monkeypatch.setattr(
+        ai_routes,
+        "_generate_text_with_gemini",
+        lambda _prompt: "Dear Team,\nThanks,\nJay",
+    )
+
+    response = client.post("/documents/cover-letter-draft", json={
+        "job_title": "Software Engineer",
+        "company": "Google"
+    }, headers=headers)
+
+    assert response.status_code == 200
+    draft = response.json()["cover_letter_draft"]
+    assert "Dear Hiring Team at Google," in draft
+    assert "Sincerely," in draft
+    assert "Jay Rana" in draft

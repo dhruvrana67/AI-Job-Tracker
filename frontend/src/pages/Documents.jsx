@@ -47,12 +47,13 @@ function ProfileReadiness({ profile }) {
 export default function Documents() {
   const { token } = useAuth();
   const navigate = useNavigate();
+  const [documentType, setDocumentType] = useState("resume");
   const [jobs, setJobs] = useState([]);
   const [profile, setProfile] = useState({ skills: [], experiences: [], educations: [] });
   const [mode, setMode] = useState("tracked");
   const [selectedJobId, setSelectedJobId] = useState("");
   const [manualContext, setManualContext] = useState(EMPTY_MANUAL_CONTEXT);
-  const [resumeDraft, setResumeDraft] = useState("");
+  const [draftText, setDraftText] = useState("");
   const [isLoadingContext, setIsLoadingContext] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [status, setStatus] = useState({ type: "", message: "" });
@@ -125,14 +126,18 @@ export default function Documents() {
   const handleGenerate = async () => {
     setIsGenerating(true);
     setStatus({ type: "", message: "" });
-    setResumeDraft("");
+    setDraftText("");
 
     const payload = mode === "tracked"
       ? { tracked_job_id: Number(selectedJobId) }
       : manualContext;
+    const endpoint = documentType === "resume"
+      ? "resume-draft"
+      : "cover-letter-draft";
+    const label = documentType === "resume" ? "Resume" : "Cover letter";
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/documents/resume-draft", {
+      const response = await fetch(`http://127.0.0.1:8000/documents/${endpoint}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -147,15 +152,15 @@ export default function Documents() {
         throw new Error(data.detail || "Failed to generate resume draft.");
       }
 
-      setResumeDraft(data.resume_draft || "");
+      setDraftText(data.resume_draft || data.cover_letter_draft || "");
       setStatus({
         type: "success",
-        message: `Draft generated for ${data.based_on_job.job_title || "your selected role"}.`,
+        message: `${label} draft generated for ${data.based_on_job.job_title || "your selected role"}.`,
       });
     } catch (error) {
       setStatus({
         type: "error",
-        message: error.message || "Failed to generate resume draft.",
+        message: error.message || `Failed to generate ${label.toLowerCase()} draft.`,
       });
     } finally {
       setIsGenerating(false);
@@ -164,16 +169,16 @@ export default function Documents() {
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(resumeDraft);
-      setStatus({ type: "success", message: "Resume draft copied to your clipboard." });
+      await navigator.clipboard.writeText(draftText);
+      setStatus({ type: "success", message: "Draft copied to your clipboard." });
     } catch {
       setStatus({ type: "error", message: "Copy failed. You can still select and copy the text manually." });
     }
   };
 
   const handleDownloadPdf = () => {
-    if (!resumeDraft.trim()) {
-      setStatus({ type: "error", message: "Generate a resume draft before downloading a PDF." });
+    if (!draftText.trim()) {
+      setStatus({ type: "error", message: "Generate a draft before downloading a PDF." });
       return;
     }
 
@@ -183,13 +188,14 @@ export default function Documents() {
       return;
     }
 
-    const escapedDraft = escapeHtml(resumeDraft);
+    const escapedDraft = escapeHtml(draftText);
+    const title = documentType === "resume" ? "Resume Draft" : "Cover Letter Draft";
     printWindow.document.write(`
       <!DOCTYPE html>
       <html lang="en">
         <head>
           <meta charset="UTF-8" />
-          <title>Resume Draft</title>
+          <title>${title}</title>
           <style>
             body {
               font-family: "Times New Roman", Georgia, serif;
@@ -238,14 +244,32 @@ export default function Documents() {
   };
 
   const generateDisabled = isGenerating || (mode === "tracked" ? !selectedJobId : !manualContext.job_title.trim() || !manualContext.company.trim());
+  const documentLabel = documentType === "resume" ? "Resume" : "Cover Letter";
 
   return (
     <PageShell
-      title="AI Resume Draft"
-      subtitle="Generate a tailored resume draft from your profile plus a saved job or pasted job context."
+      title={`AI ${documentLabel} Draft`}
+      subtitle={`Generate a tailored ${documentLabel.toLowerCase()} draft from your profile plus a saved job or pasted job context.`}
       maxWidth="1100px"
     >
       <div style={{ display: "grid", gap: "24px" }}>
+        <div className="card" style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={documentType === "resume" ? "" : "btn-secondary"}
+            onClick={() => setDocumentType("resume")}
+          >
+            Resume Draft
+          </button>
+          <button
+            type="button"
+            className={documentType === "coverLetter" ? "" : "btn-secondary"}
+            onClick={() => setDocumentType("coverLetter")}
+          >
+            Cover Letter Draft
+          </button>
+        </div>
+
         <div className="card" style={{ display: "grid", gap: "16px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
             <div>
@@ -333,21 +357,39 @@ export default function Documents() {
                 </label>
                 <label>
                   Job Description
-                  <textarea name="description" rows="5" value={manualContext.description} onChange={handleManualChange} style={{ marginTop: "6px" }} />
+                  <textarea
+                    name="description"
+                    rows="5"
+                    value={manualContext.description}
+                    onChange={handleManualChange}
+                    style={{ marginTop: "6px", minHeight: "140px", resize: "vertical" }}
+                  />
                 </label>
                 <label>
                   Requirements
-                  <textarea name="requirements" rows="4" value={manualContext.requirements} onChange={handleManualChange} style={{ marginTop: "6px" }} />
+                  <textarea
+                    name="requirements"
+                    rows="4"
+                    value={manualContext.requirements}
+                    onChange={handleManualChange}
+                    style={{ marginTop: "6px", minHeight: "120px", resize: "vertical" }}
+                  />
                 </label>
                 <label>
                   Extra Notes
-                  <textarea name="additional_context" rows="3" value={manualContext.additional_context} onChange={handleManualChange} style={{ marginTop: "6px" }} />
+                  <textarea
+                    name="additional_context"
+                    rows="3"
+                    value={manualContext.additional_context}
+                    onChange={handleManualChange}
+                    style={{ marginTop: "6px", minHeight: "110px", resize: "vertical" }}
+                  />
                 </label>
               </div>
             )}
 
             <button type="button" onClick={handleGenerate} disabled={generateDisabled}>
-              {isGenerating ? "Generating..." : "Generate Resume Draft"}
+              {isGenerating ? "Generating..." : `Generate ${documentLabel} Draft`}
             </button>
 
             {status.message ? (
@@ -357,28 +399,61 @@ export default function Documents() {
             ) : null}
           </div>
 
-          <div className="card" style={{ display: "grid", gap: "16px", minHeight: "100%" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
-              <div>
-                <h2 style={{ marginBottom: "6px" }}>Draft Preview</h2>
-                <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                  Review the AI draft, make edits, and copy it into your preferred resume format.
-                </p>
+          <div
+            className="card"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "0",
+              minHeight: "100%",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "stretch",
+                justifyContent: "flex-start",
+                gap: "4px",
+                marginBottom: "4px",
+              }}
+            >
+              <h2 style={{ marginBottom: "0" }}>{documentLabel} Preview</h2>
+              <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "0" }}>
+                Review the AI draft, make edits, and copy or download it.
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  gap: "10px",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  paddingTop: "0",
+                  marginTop: "0",
+                  marginBottom: "8px",
+                }}
+              >
+                <button type="button" className="btn-secondary" onClick={handleCopy} disabled={!draftText}>
+                  Copy Draft
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleDownloadPdf} disabled={!draftText}>
+                  Download PDF
+                </button>
               </div>
-              <button type="button" className="btn-secondary" onClick={handleCopy} disabled={!resumeDraft}>
-                Copy Draft
-              </button>
-              <button type="button" className="btn-secondary" onClick={handleDownloadPdf} disabled={!resumeDraft}>
-                Download PDF
-              </button>
             </div>
 
             <textarea
-              value={resumeDraft}
-              onChange={(event) => setResumeDraft(event.target.value)}
-              placeholder="Your generated resume draft will appear here."
-              rows="28"
-              style={{ width: "100%", resize: "vertical", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+              value={draftText}
+              onChange={(event) => setDraftText(event.target.value)}
+              placeholder={`Your generated ${documentLabel.toLowerCase()} draft will appear here.`}
+              rows="20"
+              style={{
+                width: "100%",
+                resize: "vertical",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                marginTop: "0",
+                minHeight: "420px",
+              }}
             />
           </div>
         </div>

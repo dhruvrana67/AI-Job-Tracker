@@ -46,6 +46,12 @@ class ResumeDraftResponse(BaseModel):
     profile_snapshot: dict
 
 
+class CoverLetterDraftResponse(BaseModel):
+    cover_letter_draft: str
+    based_on_job: dict
+    profile_snapshot: dict
+
+
 class UserCreate(BaseModel):
     email: str
     password: str
