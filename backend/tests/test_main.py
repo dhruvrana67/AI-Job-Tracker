@@ -1,3 +1,4 @@
+import httpx
 from fastapi.testclient import TestClient
 from main import app
 
@@ -305,3 +306,235 @@ def test_profile_defaults_career_preferences():
         "salary_expectation": "",
         "notes": "",
     }
+
+
+def test_resume_draft_requires_profile(monkeypatch):
+    from app import ai_routes
+
+    client.post("/register", json={"email": "resume-missing@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "resume-missing@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", lambda prompt: "resume")
+
+    response = client.post("/documents/resume-draft", json={
+        "job_title": "Software Engineer Intern",
+        "company": "Acme"
+    }, headers=headers)
+
+    assert response.status_code == 400
+    assert "Complete your profile" in response.json()["detail"]
+
+
+def test_resume_draft_uses_manual_job_context(monkeypatch):
+    from app import ai_routes
+
+    client.post("/register", json={"email": "resume@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "resume@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/profile", json={
+        "name": "Resume User",
+        "bio": "Frontend-focused builder",
+        "location": "New York, NY",
+        "phone": "5551234567",
+        "linkedin": "https://linkedin.com/in/resume-user",
+        "skills": ["React", "FastAPI"],
+        "experiences": [
+            {
+                "title": "Software Engineer Intern",
+                "company": "One Piece Tech",
+                "location": "Remote",
+                "start_date": "2024-06-01",
+                "end_date": "2024-08-01",
+                "description": "Built dashboards and API integrations",
+                "is_current": False
+            }
+        ]
+    }, headers=headers)
+
+    captured = {}
+
+    def fake_generate(prompt):
+        captured["prompt"] = prompt
+        return "Resume User\nProfessional Summary\nTailored draft"
+
+    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", fake_generate)
+
+    response = client.post("/documents/resume-draft", json={
+        "job_title": "Frontend Engineer Intern",
+        "company": "Acme",
+        "location": "San Francisco, CA",
+        "description": "Build polished user interfaces",
+        "requirements": "React, APIs, testing",
+        "additional_context": "Prioritize product sense"
+    }, headers=headers)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "PROFESSIONAL SUMMARY" in payload["resume_draft"]
+    assert "PERSONAL INFORMATION" not in payload["resume_draft"]
+    assert payload["based_on_job"]["company"] == "Acme"
+    assert payload["profile_snapshot"]["skills_count"] == 2
+    assert "Frontend Engineer Intern" in captured["prompt"]
+    assert "Resume User" in captured["prompt"]
+
+
+def test_resume_draft_can_use_tracked_job(monkeypatch):
+    from app import ai_routes
+
+    client.post("/register", json={"email": "tracked-resume@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "tracked-resume@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/profile", json={
+        "name": "Tracked User",
+        "bio": "Backend engineer",
+        "location": "Boston, MA",
+        "phone": "",
+        "linkedin": "",
+        "skills": ["Python", "FastAPI"]
+    }, headers=headers)
+
+    create_job_response = client.post("/jobs", json={
+        "title": "Backend Engineer",
+        "company": "Harbor Labs",
+        "location": "Remote",
+        "stage": "Saved",
+        "activity_date": "2026-04-09",
+        "contact_notes": "Needs API design and database skills"
+    }, headers=headers)
+    job_id = create_job_response.json()["job"]["id"]
+
+    monkeypatch.setattr(
+        ai_routes,
+        "_generate_resume_with_gemini",
+        lambda prompt: "Tracked User\nExperience\nTailored for Harbor Labs",
+    )
+
+    response = client.post("/documents/resume-draft", json={
+        "tracked_job_id": job_id
+    }, headers=headers)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["based_on_job"]["job_title"] == "Backend Engineer"
+    assert payload["based_on_job"]["additional_context"] == "Needs API design and database skills"
+
+
+def test_resume_draft_returns_friendly_quota_message(monkeypatch):
+    from fastapi import HTTPException
+    from app import ai_routes
+
+    client.post("/register", json={"email": "quota@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "quota@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/profile", json={
+        "name": "Quota User",
+        "skills": ["Python"]
+    }, headers=headers)
+
+    def fail_generate(_prompt):
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini quota is exhausted right now. Please retry later or check your Gemini quota and billing.",
+        )
+
+    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", fail_generate)
+
+    response = client.post("/documents/resume-draft", json={
+        "job_title": "Software Engineer",
+        "company": "Acme"
+    }, headers=headers)
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "Gemini quota is exhausted right now. Please retry later or check your Gemini quota and billing."
+    )
+
+
+def test_invalid_api_key_message_is_human_readable():
+    from app.ai_routes import _friendly_gemini_error
+
+    request = httpx.Request("POST", "https://example.com")
+    response = httpx.Response(
+        400,
+        request=request,
+        json={
+            "error": {
+                "status": "INVALID_ARGUMENT",
+                "message": "API key not valid. Please pass a valid API key.",
+            }
+        },
+    )
+
+    assert _friendly_gemini_error(response) == (
+        "Your Gemini API key is invalid. Update GEMINI_API_KEY in the repo root .env file and restart the backend."
+    )
+
+
+def test_resume_draft_falls_back_when_model_output_is_too_short(monkeypatch):
+    from app import ai_routes
+
+    client.post("/register", json={"email": "fallback@test.com", "password": "Password1"})
+    token = client.post("/login", json={
+        "email": "fallback@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post("/profile", json={
+        "name": "Jay Rana",
+        "bio": "CS student building full-stack applications.",
+        "location": "NJ",
+        "phone": "1234567890",
+        "linkedin": "https://linkedin.com/in/jayrana",
+        "skills": ["React"],
+        "experiences": [
+            {
+                "title": "Teaching Assistant",
+                "company": "State University",
+                "location": "NJ",
+                "start_date": "2025-01",
+                "end_date": "",
+                "description": "Supported students in programming assignments and debugging.",
+                "is_current": True
+            }
+        ],
+        "educations": [
+            {
+                "school": "State University",
+                "degree": "BS",
+                "field_of_study": "Computer Science",
+                "location": "NJ",
+                "start_date": "2022-09",
+                "end_date": "2026-05",
+                "description": "Focused on software engineering coursework.",
+                "is_current": False
+            }
+        ]
+    }, headers=headers)
+
+    monkeypatch.setattr(ai_routes, "_generate_resume_with_gemini", lambda _prompt: "Jay Rana\n\n**")
+
+    response = client.post("/documents/resume-draft", json={
+        "job_title": "Software Engineer",
+        "company": "Google"
+    }, headers=headers)
+
+    assert response.status_code == 200
+    draft = response.json()["resume_draft"]
+    assert "Jay Rana" in draft
+    assert "PROFESSIONAL SUMMARY" in draft
+    assert "EDUCATION" in draft
+    assert "EXPERIENCE" in draft
+    assert "SKILLS" in draft
+    assert "PERSONAL INFORMATION" not in draft

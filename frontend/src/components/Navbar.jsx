@@ -25,6 +25,7 @@ export default function Navbar() {
         <Link to="/">Dashboard</Link>
         <Link to="/browse">Browse Jobs</Link>
         <Link to="/profile">Profile</Link>
+        <Link to="/documents">Documents</Link>
         <Link to="/settings">Settings</Link>
       </div>
       <button onClick={handleLogout} className="navbar-logout">Logout</button>
