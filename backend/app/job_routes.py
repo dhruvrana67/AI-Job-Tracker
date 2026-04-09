@@ -41,20 +41,35 @@ def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
     posting_id = f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}"
 
     return JobPosting(
-        id=posting_id,
-        title=_as_text(item.get("title")) or "Untitled Role",
-        company=_as_text(
-            item.get("company_name") or item.get("company")
-        ) or "Unknown Company",
-        location=_as_text(item.get("location") or item.get("locations") or item.get("place")),
-        description=_as_text(item.get("description") or item.get("notes")),
-        salary_range=_as_text(item.get("salary_range") or item.get("salary") or item.get("compensation")),
-        job_type=_as_text(item.get("terms") or item.get("job_type") or item.get("employment_type")),
-        apply_url=_as_text(item.get("url") or item.get("application_url") or item.get("apply_url")),
-        category=_as_text(item.get("category")),
-        source=source,
-        source_label=source_label,
-    )
+    id=posting_id,
+    title=_as_text(item.get("title")) or "Untitled Role",
+    company=(
+        _as_text(item.get("company_name") or item.get("company"))
+        or "Unknown Company"
+    ),
+    location=_as_text(
+        item.get("location") or item.get("locations") or item.get("place")
+    ),
+    description=_as_text(item.get("description") or item.get("notes")),
+    salary_range=_as_text(
+        item.get("salary_range")
+        or item.get("salary")
+        or item.get("compensation")
+    ),
+    job_type=_as_text(
+        item.get("terms")
+        or item.get("job_type")
+        or item.get("employment_type")
+    ),
+    apply_url=_as_text(
+        item.get("url")
+        or item.get("application_url")
+        or item.get("apply_url")
+    ),
+    category=_as_text(item.get("category")),
+    source=source,
+    source_label=source_label,
+)
 
 
 def _fetch_source(url: str, source: str) -> List[JobPosting]:
