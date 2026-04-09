@@ -8,7 +8,6 @@ from app import config
 from app.auth_utils import get_current_user
 from app.schemas import Job, JobPosting
 
-
 router = APIRouter()
 
 INTERNSHIPS_URL = (
@@ -37,39 +36,49 @@ def _as_text(value) -> str:
 
 def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
     source_label = "Internships" if source == "internships" else "New Grad"
-    raw_id = item.get("id")
-    posting_id = f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}"
 
-    return JobPosting(
-    id=posting_id,
-    title=_as_text(item.get("title")) or "Untitled Role",
-    company=(
-        _as_text(item.get("company_name") or item.get("company"))
-        or "Unknown Company"
-    ),
-    location=_as_text(
+    raw_id = item.get("id")
+    posting_id = (
+        f"{source}-{raw_id}"
+        if raw_id is not None
+        else f"{source}-{fallback_id}"
+    )
+
+    company = _as_text(item.get("company_name") or item.get("company"))
+    location = _as_text(
         item.get("location") or item.get("locations") or item.get("place")
-    ),
-    description=_as_text(item.get("description") or item.get("notes")),
-    salary_range=_as_text(
+    )
+    description = _as_text(item.get("description") or item.get("notes"))
+    salary_range = _as_text(
         item.get("salary_range")
         or item.get("salary")
         or item.get("compensation")
-    ),
-    job_type=_as_text(
+    )
+    job_type = _as_text(
         item.get("terms")
         or item.get("job_type")
         or item.get("employment_type")
-    ),
-    apply_url=_as_text(
+    )
+    apply_url = _as_text(
         item.get("url")
         or item.get("application_url")
         or item.get("apply_url")
-    ),
-    category=_as_text(item.get("category")),
-    source=source,
-    source_label=source_label,
-)
+    )
+    category = _as_text(item.get("category"))
+
+    return JobPosting(
+        id=posting_id,
+        title=_as_text(item.get("title")) or "Untitled Role",
+        company=company or "Unknown Company",
+        location=location,
+        description=description,
+        salary_range=salary_range,
+        job_type=job_type,
+        apply_url=apply_url,
+        category=category,
+        source=source,
+        source_label=source_label,
+    )
 
 
 def _fetch_source(url: str, source: str) -> List[JobPosting]:
@@ -87,7 +96,11 @@ def _fetch_source(url: str, source: str) -> List[JobPosting]:
         if not isinstance(item, dict):
             continue
 
-        posting = _normalize_listing(item, source=source, fallback_id=index)
+        posting = _normalize_listing(
+            item,
+            source=source,
+            fallback_id=index,
+        )
 
         if posting.title and posting.company:
             normalized.append(posting)
@@ -103,7 +116,9 @@ def load_all_postings(force: bool = False) -> List[JobPosting]:
     if (
         not force
         and postings_cache_loaded_at is not None
-        and (now - postings_cache_loaded_at).total_seconds() < POSTINGS_CACHE_TTL_SECONDS
+        and (
+            now - postings_cache_loaded_at
+        ).total_seconds() < POSTINGS_CACHE_TTL_SECONDS
         and postings_cache
     ):
         return postings_cache
@@ -129,7 +144,10 @@ def load_all_postings(force: bool = False) -> List[JobPosting]:
     if not combined:
         raise HTTPException(
             status_code=502,
-            detail=f"Failed to load external postings. {' | '.join(errors)}"
+            detail=(
+                "Failed to load external postings. "
+                + " | ".join(errors)
+            ),
         )
 
     postings_cache = combined
@@ -142,13 +160,19 @@ def get_jobs(
     q: Optional[str] = Query(None),
     current_user: str = Depends(get_current_user),
 ):
-    result = config.supabase.table("jobs").select("*").eq("user_email", current_user).execute()
+    result = (
+        config.supabase.table("jobs")
+        .select("*")
+        .eq("user_email", current_user)
+        .execute()
+    )
     jobs = result.data or []
 
     if q and q.strip():
         needle = q.strip().lower()
         jobs = [
-            job for job in jobs
+            job
+            for job in jobs
             if needle in (job.get("title") or "").lower()
             or needle in (job.get("company") or "").lower()
             or needle in (job.get("location") or "").lower()
@@ -163,17 +187,29 @@ def get_jobs(
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = job.model_dump(exclude={"id"})
     data["user_email"] = current_user
+
     result = config.supabase.table("jobs").insert(data).execute()
-    return {"message": "Job created successfully", "job": result.data[0]}
+
+    return {
+        "message": "Job created successfully",
+        "job": result.data[0],
+    }
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: int, current_user: str = Depends(get_current_user)):
-    result = config.supabase.table("jobs").select("*").eq("id", job_id).execute()
+    result = (
+        config.supabase.table("jobs")
+        .select("*")
+        .eq("id", job_id)
+        .execute()
+    )
+
     if not result.data:
         raise HTTPException(status_code=404, detail="Job not found")
 
     job = result.data[0]
+
     if job["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
@@ -181,18 +217,35 @@ def get_job(job_id: int, current_user: str = Depends(get_current_user)):
 
 
 @router.put("/jobs/{job_id}")
-def update_job(job_id: int, updated: Job, current_user: str = Depends(get_current_user)):
-    result = config.supabase.table("jobs").select("user_email, stage").eq("id", job_id).execute()
+def update_job(
+    job_id: int,
+    updated: Job,
+    current_user: str = Depends(get_current_user),
+):
+    result = (
+        config.supabase.table("jobs")
+        .select("user_email, stage")
+        .eq("id", job_id)
+        .execute()
+    )
+
     if not result.data:
         raise HTTPException(status_code=404, detail="Job not found")
 
     old_job_data = result.data[0]
+
     if old_job_data["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
     data = updated.model_dump(exclude={"id"})
     data["user_email"] = current_user
-    update_result = config.supabase.table("jobs").update(data).eq("id", job_id).execute()
+
+    update_result = (
+        config.supabase.table("jobs")
+        .update(data)
+        .eq("id", job_id)
+        .execute()
+    )
 
     old_stage = old_job_data.get("stage")
     new_stage = data.get("stage")
@@ -206,12 +259,21 @@ def update_job(job_id: int, updated: Job, current_user: str = Depends(get_curren
         }
         config.supabase.table("job_events").insert(event_data).execute()
 
-    return {"message": "Job updated successfully", "job": update_result.data[0]}
+    return {
+        "message": "Job updated successfully",
+        "job": update_result.data[0],
+    }
 
 
 @router.get("/jobs/{job_id}/events")
 def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
-    job_check = config.supabase.table("jobs").select("user_email").eq("id", job_id).execute()
+    job_check = (
+        config.supabase.table("jobs")
+        .select("user_email")
+        .eq("id", job_id)
+        .execute()
+    )
+
     if not job_check.data or job_check.data[0]["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
@@ -222,6 +284,7 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
         .order("created_at", desc=True)
         .execute()
     )
+
     return result.data
 
 
@@ -236,12 +299,17 @@ def get_postings(
     if source and source.strip():
         normalized_source = source.strip().lower()
         if normalized_source != "all":
-            postings = [p for p in postings if p.source == normalized_source]
+            postings = [
+                posting
+                for posting in postings
+                if posting.source == normalized_source
+            ]
 
     if q and q.strip():
         needle = q.strip().lower()
         postings = [
-            posting for posting in postings
+            posting
+            for posting in postings
             if needle in posting.title.lower()
             or needle in posting.company.lower()
             or needle in posting.location.lower()
@@ -261,7 +329,10 @@ def sync_postings(_current_user: str = Depends(get_current_user)):
 
 
 @router.post("/postings/{posting_id}/apply")
-def apply_to_posting(posting_id: str, current_user: str = Depends(get_current_user)):
+def apply_to_posting(
+    posting_id: str,
+    current_user: str = Depends(get_current_user),
+):
     postings = load_all_postings()
     posting = next((p for p in postings if p.id == posting_id), None)
 
@@ -290,7 +361,10 @@ def apply_to_posting(posting_id: str, current_user: str = Depends(get_current_us
         "user_email": current_user,
         "stage": "Applied",
         "activity_date": date.today().isoformat(),
-        "contact_notes": f"[{posting.source_label}] External apply: {posting.apply_url}",
+        "contact_notes": (
+            f"[{posting.source_label}] External apply: "
+            f"{posting.apply_url}"
+        ),
     }
 
     result = config.supabase.table("jobs").insert(new_job).execute()
