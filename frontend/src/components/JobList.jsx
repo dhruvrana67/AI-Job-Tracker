@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import JobCard from "./JobCard";
 
@@ -11,51 +11,56 @@ export default function JobList({ refresh, query = "", onJobsLoaded }) {
   const { token } = useAuth();
 
   useEffect(() => {
-  if (!token) return;
+    if (!token) return;
 
-  let cancelled = false;
+    let ignore = false;
 
-  async function fetchJobs() {
+    const fetchJobs = async () => {
+      try {
+        const url = new URL(`${API_BASE}/jobs`);
+
+        if (query.trim()) {
+          url.searchParams.set("q", query.trim());
+        }
+
+        const res = await fetch(url.toString(), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+
+        if (!res.ok) {
+          throw new Error("Failed to fetch");
+        }
+
+        const data = await res.json();
+        const nextJobs = Array.isArray(data) ? data : [];
+
+        if (!ignore) {
+          setJobs(nextJobs);
+          if (onJobsLoaded) {
+            onJobsLoaded(nextJobs);
+          }
+          setIsLoading(false);
+        }
+      } catch (err) {
+        console.error("Failed to fetch jobs:", err);
+
+        if (!ignore) {
+          setJobs([]);
+          if (onJobsLoaded) {
+            onJobsLoaded([]);
+          }
+          setIsLoading(false);
+        }
+      }
+    };
+
     setIsLoading(true);
+    fetchJobs();
 
-    try {
-      const url = new URL(`${API_BASE}/jobs`);
-      if (query.trim()) {
-        url.searchParams.set("q", query.trim());
-      }
-
-      const res = await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (!res.ok) throw new Error("Failed to fetch");
-
-      const data = await res.json();
-      const nextJobs = Array.isArray(data) ? data : [];
-
-      if (!cancelled) {
-        setJobs(nextJobs);
-        if (onJobsLoaded) onJobsLoaded(nextJobs);
-      }
-    } catch (err) {
-      console.error("Failed to fetch jobs:", err);
-      if (!cancelled) {
-        setJobs([]);
-        if (onJobsLoaded) onJobsLoaded([]);
-      }
-    } finally {
-      if (!cancelled) {
-        setIsLoading(false);
-      }
-    }
-  }
-
-  fetchJobs();
-
-  return () => {
-    cancelled = true;
-  };
-}, [refresh, token, query, onJobsLoaded]);
+    return () => {
+      ignore = true;
+    };
+  }, [refresh, token, query, onJobsLoaded]);
 
   if (isLoading) {
     return (
