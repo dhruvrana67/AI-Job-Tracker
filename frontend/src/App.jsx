@@ -9,6 +9,7 @@ import ResetPassword from "./pages/ResetPassword";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
 import BrowseJobs from "./pages/BrowseJobs";
+import Documents from "./pages/Documents";
 import Layout from "./components/Layout";
 
 function PrivateRoute({ children }) {
@@ -65,6 +66,14 @@ function App() {
         element={
           <PrivateRoute>
             <BrowseJobs />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/documents"
+        element={
+          <PrivateRoute>
+            <Documents />
           </PrivateRoute>
         }
       />

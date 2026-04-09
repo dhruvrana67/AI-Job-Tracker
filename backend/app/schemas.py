@@ -30,6 +30,22 @@ class JobPosting(BaseModel):
     source_label: str = ""
 
 
+class ResumeDraftRequest(BaseModel):
+    tracked_job_id: Optional[int] = None
+    job_title: str = ""
+    company: str = ""
+    location: str = ""
+    description: str = ""
+    requirements: str = ""
+    additional_context: str = ""
+
+
+class ResumeDraftResponse(BaseModel):
+    resume_draft: str
+    based_on_job: dict
+    profile_snapshot: dict
+
+
 class UserCreate(BaseModel):
     email: str
     password: str
