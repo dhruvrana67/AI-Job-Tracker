@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import Dashboard from "./pages/Dashboard";
+import JobDetail from "./pages/JobDetail";
+
+vi.mock("./context/AuthContext", () => ({
+  useAuth: () => ({
+    token: "test-token",
+    email: "tester@example.com",
+  }),
+}));
+
+function createJsonResponse(data, ok = true, status = 200) {
+  return {
+    ok,
+    status,
+    json: vi.fn().mockResolvedValue(data),
+  };
+}
+
+describe("job workflow", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("shows dashboard metrics and filters jobs by selected stage", async () => {
+    const jobs = [
+      { id: 1, title: "Frontend Engineer", company: "Acme", location: "Remote", stage: "Saved", activity_date: "2026-04-01" },
+      { id: 2, title: "Platform Engineer", company: "Beta", location: "Boston, MA", stage: "Applied", activity_date: "2026-04-02" },
+      { id: 3, title: "Product Engineer", company: "Gamma", location: "New York, NY", stage: "Interviewing", activity_date: "2026-04-03" },
+      { id: 4, title: "Staff Engineer", company: "Delta", location: "Remote", stage: "Offer", activity_date: "2026-04-04" },
+    ];
+
+    const fetchMock = vi.fn((url) => {
+      if (url === "http://127.0.0.1:8000/profile") {
+        return Promise.resolve(createJsonResponse({ name: "Taylor" }));
+      }
+
+      if (url === "http://127.0.0.1:8000/jobs") {
+        return Promise.resolve(createJsonResponse(jobs));
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Welcome Taylor")).toBeInTheDocument();
+    expect(await screen.findByText("Frontend Engineer")).toBeInTheDocument();
+    expect(screen.getByText("Platform Engineer")).toBeInTheDocument();
+    expect(screen.getByText("Product Engineer")).toBeInTheDocument();
+    expect(screen.getByText("Staff Engineer")).toBeInTheDocument();
+    expect(screen.getByText("50%")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Interviewing 1/i }));
+
+    expect(await screen.findByText(/Filtering jobs by/i)).toHaveTextContent("Interviewing");
+    expect(screen.getByText("Product Engineer")).toBeInTheDocument();
+    expect(screen.queryByText("Frontend Engineer")).not.toBeInTheDocument();
+    expect(screen.queryByText("Platform Engineer")).not.toBeInTheDocument();
+    expect(screen.queryByText("Staff Engineer")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Response Rate/i }));
+
+    expect(await screen.findByText(/Filtering jobs by/i)).toHaveTextContent("response rate");
+    expect(screen.getByText("Product Engineer")).toBeInTheDocument();
+    expect(screen.getByText("Staff Engineer")).toBeInTheDocument();
+    expect(screen.queryByText("Frontend Engineer")).not.toBeInTheDocument();
+    expect(screen.queryByText("Platform Engineer")).not.toBeInTheDocument();
+  });
+
+  it("loads job details and persists stage changes", async () => {
+    const job = {
+      id: 42,
+      title: "Backend Engineer",
+      company: "Oceanic",
+      location: "Remote",
+      stage: "Saved",
+      activity_date: "2026-04-10",
+      deadline: "2026-04-20",
+      contact_notes: "Initial recruiter outreach",
+    };
+    const events = [
+      { id: 1, old_stage: null, new_stage: "Saved", created_at: "2026-04-01T13:30:00Z" },
+      { id: 2, old_stage: "Saved", new_stage: "Applied", created_at: "2026-04-05T15:00:00Z" },
+    ];
+
+    const fetchMock = vi.fn((url, options = {}) => {
+      if (url === "http://127.0.0.1:8000/jobs/42" && !options.method) {
+        return Promise.resolve(createJsonResponse(job));
+      }
+
+      if (url === "http://127.0.0.1:8000/jobs/42/events") {
+        return Promise.resolve(createJsonResponse(events));
+      }
+
+      if (url === "http://127.0.0.1:8000/jobs/42" && options.method === "PUT") {
+        return Promise.resolve(createJsonResponse({ ...job, ...JSON.parse(options.body) }));
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/job/42"]}>
+        <Routes>
+          <Route path="/job/:id" element={<JobDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole("heading", { name: /Backend Engineer at Oceanic/i })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Saved")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Initial recruiter outreach")).toBeInTheDocument();
+    expect(screen.getByText("Moved to Applied")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue("Saved"), { target: { value: "Interviewing" } });
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8000/jobs/42",
+        expect.objectContaining({
+          method: "PUT",
+          body: expect.stringContaining('"stage":"Interviewing"'),
+        })
+      );
+    });
+
+    expect(await screen.findByText("Changes Saved!")).toBeInTheDocument();
+
+    const putCalls = fetchMock.mock.calls.filter(
+      ([url, options]) => url === "http://127.0.0.1:8000/jobs/42" && options?.method === "PUT"
+    );
+    expect(putCalls).toHaveLength(1);
+  });
+});
