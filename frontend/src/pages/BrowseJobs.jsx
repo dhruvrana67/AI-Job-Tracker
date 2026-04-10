@@ -129,10 +129,12 @@ export default function BrowseJobs() {
 
   return (
     <div className="page">
-      <h1>Browse Jobs</h1>
-      <p style={{ color: "var(--text-muted)", marginBottom: "20px" }}>
-        Discover internships and new-grad opportunities and add them to your tracker.
-      </p>
+      <div style={{ textAlign: "center", marginBottom: "20px" }}>
+        <h1>Browse Jobs</h1>
+        <p style={{ color: "var(--text-muted)" }}>
+          Discover internships and new-grad opportunities and add them to your tracker.
+        </p>
+      </div>
 
       <div className="card" style={{ marginBottom: "20px" }}>
         <form

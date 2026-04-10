@@ -34,7 +34,7 @@ export default function Login() {
       }
 
       login(data.access_token);
-      navigate("/");
+      navigate("/", { replace: true });
     } catch {
       setError("Error connecting to server");
     }

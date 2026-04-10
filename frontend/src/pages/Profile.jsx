@@ -864,14 +864,14 @@ export default function Profile() {
 
   return (
     <div className="page">
-      <h1>Profile</h1>
+      <h1 style={{ textAlign: "center" }}>Profile</h1>
       {email && (
-        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "16px" }}>
+        <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "16px", textAlign: "center" }}>
           Logged in as <strong style={{ color: "var(--text-strong)" }}>{email}</strong>
         </p>
       )}
 
-      <div style={{ marginBottom: "24px" }}>
+      <div style={{ marginBottom: "24px", display: "grid", justifyItems: "center", textAlign: "center" }}>
         <p style={{ marginBottom: "8px", fontSize: "14px" }}>
           Profile completion: <strong style={{ color: "var(--text-strong)" }}>{completion}%</strong>
           <span style={{ color: "var(--text-muted)" }}> ({completedItems}/{totalCompletionItems} items)</span>

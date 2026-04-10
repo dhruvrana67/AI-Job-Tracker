@@ -1,5 +1,7 @@
 import json
 import os
+import re
+from difflib import SequenceMatcher
 from typing import Any, Dict
 
 import httpx
@@ -9,6 +11,8 @@ from app import config
 from app.auth_utils import get_current_user
 from app.schemas import (
     CoverLetterDraftResponse,
+    DraftImproveRequest,
+    DraftImproveResponse,
     ResumeDraftRequest,
     ResumeDraftResponse,
 )
@@ -174,6 +178,119 @@ Candidate profile JSON:
 Target job context JSON:
 {job_context_json}
 """.strip()
+
+
+def _build_improve_draft_prompt(
+    profile: Dict[str, Any],
+    job_context: Dict[str, str],
+    document_type: str,
+    current_draft: str,
+    action: str,
+) -> str:
+    profile_json = json.dumps(profile, indent=2)
+    job_context_json = json.dumps(job_context, indent=2)
+    action_instructions = _get_improve_action_instructions(action, document_type)
+    rewrite_rules = ""
+    if action == "rewrite":
+        rewrite_rules = """
+Rewrite-specific requirements:
+- Replace most sentence wording instead of lightly editing the current draft.
+- Avoid copying long phrases from the current draft unless they are required facts.
+- Rework the flow and phrasing so the result reads like a newly written version.
+""".strip()
+    return f"""
+You are improving an existing {document_type} draft for a real job application.
+Revise the draft according to the requested action.
+Keep the content grounded in the candidate profile and job context.
+Do not invent metrics, projects, employers, dates, degrees, or skills.
+Return a complete revised version of the entire draft, not a fragment.
+Do not stop after the opening lines.
+Preserve the original document structure unless the action explicitly calls for tightening it.
+Return only the improved draft text with no commentary or notes.
+
+Requested action:
+{action}
+
+Revision instructions:
+{action_instructions}
+
+{rewrite_rules}
+
+Candidate profile JSON:
+{profile_json}
+
+Target job context JSON:
+{job_context_json}
+
+Current draft:
+{current_draft}
+""".strip()
+
+
+def _get_improve_action_instructions(action: str, document_type: str) -> str:
+    if action == "rewrite":
+        if document_type == "resume":
+            return (
+                "- Rewrite the entire resume from top to bottom.\n"
+                "- Keep the document job-ready, polished, and factually grounded.\n"
+                "- Use fresh wording and stronger phrasing across the summary, "
+                "experience, and skills sections.\n"
+                "- Return a complete replacement draft, not notes or commentary."
+            )
+        return (
+            "- Rewrite the entire cover letter from top to bottom.\n"
+            "- Keep the letter polished, tailored, and factually grounded.\n"
+            "- Use fresh wording for the introduction, body, transitions, and "
+            "closing so it reads like a new draft.\n"
+            "- Return a complete replacement draft, not notes or commentary."
+        )
+
+    if action == "professional":
+        if document_type == "resume":
+            return (
+                "- Rewrite the entire resume in a more polished, formal, "
+                "job-ready tone.\n"
+                "- Strengthen wording across the summary, experience, and "
+                "skills sections.\n"
+                "- Make the final text noticeably different from the current "
+                "draft while preserving factual accuracy."
+            )
+        return (
+            "- Rewrite the entire cover letter in a more polished, confident, "
+            "job-ready tone.\n"
+            "- Improve the opening, transitions, and closing so it reads like "
+            "a real application letter.\n"
+            "- Make the final text noticeably different from the current draft "
+            "while preserving factual accuracy."
+        )
+
+    if action == "shorten":
+        return (
+            "- Keep the same meaning, but make the draft shorter and tighter.\n"
+            "- Remove repetition and weaker filler language.\n"
+            "- Return the full revised draft, not notes or a summary."
+        )
+
+    if action == "expand":
+        if document_type == "resume":
+            return (
+                "- Expand the resume with fuller, job-relevant detail pulled "
+                "from the profile and job context.\n"
+                "- Add richer summary language and more substantial experience "
+                "bullet points when source details exist.\n"
+                "- Make the result longer and more detailed, while staying "
+                "factually grounded."
+            )
+        return (
+            "- Expand the cover letter into a fuller, more detailed job-ready "
+            "letter.\n"
+            "- Add more tailored detail about fit, motivation, and relevant "
+            "background using only provided information.\n"
+            "- Make the result longer and more detailed, while staying "
+            "factually grounded."
+        )
+
+    return "- Return a complete improved draft."
 
 
 def _format_date_range(start_date: str, end_date: str, is_current: bool) -> str:
@@ -408,6 +525,499 @@ def _build_local_cover_letter_draft(
     return "\n".join(lines).strip()
 
 
+def _build_local_cover_letter_improvement(
+    profile: Dict[str, Any],
+    job_context: Dict[str, str],
+    action: str,
+) -> str:
+    name = profile.get("name") or "Candidate"
+    company = job_context.get("company") or "your company"
+    role = job_context.get("job_title") or "the role"
+    location = job_context.get("location") or ""
+
+    first_experience = (profile.get("experiences") or [{}])[0]
+    first_education = (profile.get("educations") or [{}])[0]
+    skills = ", ".join(profile.get("skills") or [])
+    bio = profile.get("bio", "").strip()
+    description = job_context.get("description", "").strip()
+    requirements = job_context.get("requirements", "").strip()
+    extra_context = job_context.get("additional_context", "").strip()
+
+    def _continuation_sentence(text: str) -> str:
+        cleaned = text.strip()
+        if not cleaned:
+            return ""
+        cleaned = re.sub(r"^I\s+", "", cleaned, flags=re.IGNORECASE)
+        if len(cleaned) > 1:
+            cleaned = cleaned[0].lower() + cleaned[1:]
+        return cleaned.rstrip(".")
+
+    if action == "shorten":
+        lines = [
+            f"Dear Hiring Team at {company},",
+            "",
+            (
+                f"I am applying for the {role} position."
+            )
+            if not location
+            else (
+                f"I am applying for the {role} position in {location}."
+            ),
+        ]
+
+        if bio:
+            lines.extend(
+                [
+                    "",
+                    f"{bio} My background has prepared me to contribute "
+                    "effectively from the start.",
+                ]
+            )
+        elif skills:
+            lines.extend(
+                [
+                    "",
+                    f"I would bring strengths in {skills} to this opportunity.",
+                ]
+            )
+
+        lines.extend(
+            [
+                "",
+                (
+                    "Thank you for your time and consideration. I would welcome "
+                    "the opportunity to discuss my qualifications further."
+                ),
+                "",
+                "Sincerely,",
+                name,
+            ]
+        )
+        return "\n".join(lines).strip()
+
+    if action == "expand":
+        lines = [
+            f"Dear Hiring Team at {company},",
+            "",
+            (
+                f"I am excited to apply for the {role} position at {company}."
+            )
+            if not location
+            else (
+                f"I am excited to apply for the {role} position at {company} "
+                f"in {location}."
+            ),
+            "",
+        ]
+
+        if bio:
+            lines.append(
+                f"{bio} This opportunity stands out to me because it aligns with "
+                "the direction of my academic preparation, hands-on work, and "
+                "long-term professional growth."
+            )
+        else:
+            lines.append(
+                "This opportunity stands out to me because it reflects the kind "
+                "of collaborative, challenging work environment where I can keep "
+                "growing while contributing thoughtful and dependable work."
+            )
+        lines.append("")
+
+        if first_experience and any(first_experience.values()):
+            experience_paragraph = (
+                "In my experience as "
+                f"{first_experience.get('title', 'a contributor')} at "
+                f"{first_experience.get('company', 'my previous organization')}, "
+                "I built a stronger foundation in problem-solving, teamwork, and "
+                "delivering work with care and consistency."
+            )
+            experience_description = (first_experience.get("description") or "").strip()
+            if experience_description:
+                experience_paragraph = (
+                    f"{experience_paragraph} That experience included work where I "
+                    f"{_continuation_sentence(experience_description)}."
+                )
+            lines.append(experience_paragraph)
+            lines.append("")
+
+        if first_education and any(first_education.values()):
+            education_paragraph = (
+                f"My education in "
+                f"{first_education.get('field_of_study', 'my field')} at "
+                f"{first_education.get('school', 'school')} has strengthened my "
+                "ability to learn quickly, communicate clearly, and approach new "
+                "technical challenges with discipline."
+            )
+            education_description = (first_education.get("description") or "").strip()
+            if education_description:
+                education_paragraph = (
+                    f"{education_paragraph} {education_description.rstrip('.') }."
+                )
+            lines.append(education_paragraph)
+            lines.append("")
+
+        if skills:
+            lines.append(
+                f"I would bring strengths in {skills} to this position, along "
+                "with adaptability, attention to detail, and a genuine interest "
+                "in producing work that is both useful and dependable."
+            )
+            lines.append("")
+
+        if requirements:
+            lines.append(
+                f"I am especially drawn to the emphasis on {requirements}, "
+                "because it reflects the type of work where I am most motivated "
+                "to keep developing and adding value."
+            )
+            lines.append("")
+        elif description or extra_context:
+            lines.append(
+                f"I am especially interested in the focus on "
+                f"{description or extra_context}, and I would welcome the chance "
+                "to contribute in ways that support your team's priorities."
+            )
+            lines.append("")
+
+        lines.extend(
+            [
+                (
+                    "Thank you for your time and consideration. I would welcome "
+                    f"the opportunity to discuss how my background, work ethic, "
+                    f"and interest in {role} can support {company}."
+                ),
+                "",
+                "Sincerely,",
+                name,
+            ]
+        )
+        return "\n".join(lines).strip()
+
+    lines = [
+        f"Dear Hiring Team at {company},",
+        "",
+        (
+            f"I am pleased to submit my application for the {role} position at "
+            f"{company}."
+        )
+        if not location
+        else (
+            f"I am pleased to submit my application for the {role} position at "
+            f"{company} in {location}."
+        ),
+        "",
+    ]
+
+    if bio:
+        lines.append(
+            f"{bio} I am confident my background would allow me to contribute "
+            "thoughtfully and professionally in this opportunity."
+        )
+    else:
+        lines.append(
+            "I am excited by the opportunity to contribute a strong work ethic, "
+            "clear communication, and a professional approach to problem-solving "
+            "in this role."
+        )
+    lines.append("")
+
+    if first_experience and any(first_experience.values()):
+        experience_paragraph = (
+            "My experience as "
+            f"{first_experience.get('title', 'a contributor')} at "
+            f"{first_experience.get('company', 'my previous organization')} "
+            "helped me strengthen my ability to collaborate effectively, manage "
+            "responsibilities with care, and deliver quality work."
+        )
+        experience_description = (first_experience.get("description") or "").strip()
+        if experience_description:
+            experience_paragraph = (
+                f"{experience_paragraph} In that role, I "
+                f"{_continuation_sentence(experience_description)}."
+            )
+        lines.append(experience_paragraph)
+        lines.append("")
+
+    if first_education and any(first_education.values()):
+        education_paragraph = (
+            f"My academic background in "
+            f"{first_education.get('field_of_study', 'my field')} at "
+            f"{first_education.get('school', 'school')} has also prepared me to "
+            "learn quickly, adapt to new expectations, and contribute with "
+            "discipline in a professional environment."
+        )
+        education_description = (first_education.get("description") or "").strip()
+        if education_description:
+            education_paragraph = (
+                f"{education_paragraph} {education_description.rstrip('.')}."
+            )
+        lines.append(education_paragraph)
+        lines.append("")
+
+    if skills:
+        lines.append(
+            f"I would bring strengths in {skills}, along with attention to "
+            "detail, reliability, and a genuine interest in supporting strong "
+            "team outcomes."
+        )
+        lines.append("")
+
+    if requirements or extra_context:
+        lines.append(
+            "I am particularly interested in the role's focus on "
+            f"{requirements or extra_context}, and I would value the chance to "
+            "contribute in a way that supports your team and organization."
+        )
+        lines.append("")
+
+    lines.extend(
+        [
+            (
+                "Thank you for your time and consideration. I would welcome "
+                f"the opportunity to discuss how my background can support "
+                f"{company} and the {role} position."
+            ),
+            "",
+            "Sincerely,",
+            name,
+        ]
+    )
+    return "\n".join(lines).strip()
+
+
+def _build_local_rewritten_resume(
+    profile: Dict[str, Any],
+    job_context: Dict[str, str],
+) -> str:
+    role = job_context.get("job_title") or "the target role"
+    company = job_context.get("company") or "the company"
+
+    lines = [profile.get("name") or "Candidate"]
+    contact_line = _build_contact_line(profile)
+    if contact_line:
+        lines.append(contact_line)
+
+    bio = (profile.get("bio") or "").strip()
+    skills = [skill.strip() for skill in (profile.get("skills") or []) if skill.strip()]
+
+    lines.extend(["", "SUMMARY"])
+    if bio:
+        lines.append(
+            f"{bio} Prepared to contribute thoughtful, reliable work in "
+            f"{role} opportunities with {company}, with emphasis on "
+            "practical execution, communication, and steady growth."
+        )
+    else:
+        lines.append(
+            f"Early-career candidate prepared to support {role} work at "
+            f"{company} through strong "
+            "foundational skills, adaptability, and consistent follow-through."
+        )
+
+    educations = profile.get("educations") or []
+    lines.extend(["", "EDUCATION"])
+    if educations:
+        for education in educations:
+            school = education.get("school", "").strip() or "Education"
+            field = education.get("field_of_study", "").strip()
+            degree = education.get("degree", "").strip()
+            headline = " - ".join(part for part in [school, field or degree] if part)
+            meta = ", ".join(
+                part for part in [
+                    education.get("location", "").strip(),
+                    _format_date_range(
+                        education.get("start_date", "").strip(),
+                        education.get("end_date", "").strip(),
+                        bool(education.get("is_current")),
+                    ),
+                ] if part
+            )
+            lines.append(headline or school)
+            if degree and field:
+                lines.append(f"{degree} in {field}")
+            elif degree and headline == school:
+                lines.append(degree)
+            if meta:
+                lines.append(meta)
+            description = (education.get("description") or "").strip()
+            if description:
+                lines.append(description)
+            lines.append("")
+    else:
+        lines.append("Education details available upon request.")
+        lines.append("")
+
+    experiences = profile.get("experiences") or []
+    lines.append("EXPERIENCE")
+    if experiences:
+        for experience in experiences:
+            title = experience.get("title", "").strip() or "Experience"
+            company_name = experience.get("company", "").strip()
+            heading = " - ".join(part for part in [title, company_name] if part)
+            meta = " | ".join(
+                part for part in [
+                    experience.get("location", "").strip(),
+                    _format_date_range(
+                        experience.get("start_date", "").strip(),
+                        experience.get("end_date", "").strip(),
+                        bool(experience.get("is_current")),
+                    ),
+                ] if part
+            )
+            lines.append(heading or title)
+            if meta:
+                lines.append(meta)
+            description = (experience.get("description") or "").strip()
+            if description:
+                bullet_text = description.rstrip(".")
+                lines.append(
+                    f"- Delivered work involving "
+                    f"{bullet_text[0].lower() + bullet_text[1:]}"
+                    if len(bullet_text) > 1
+                    else f"- {bullet_text}"
+                )
+            else:
+                lines.append(
+                    "- Contributed to team goals with reliability, "
+                    "organization, and attention to detail."
+                )
+            lines.append("")
+    else:
+        lines.append(
+            "- Practical experience is developing through coursework, "
+            "projects, and hands-on learning."
+        )
+        lines.append("")
+
+    lines.append("SKILLS")
+    if skills:
+        lines.append(" | ".join(skills))
+    else:
+        lines.append("Skills available from the candidate profile.")
+
+    return "\n".join(lines).strip()
+
+
+def _build_local_rewritten_cover_letter(
+    profile: Dict[str, Any],
+    job_context: Dict[str, str],
+) -> str:
+    name = profile.get("name") or "Candidate"
+    company = job_context.get("company") or "your company"
+    role = job_context.get("job_title") or "the role"
+    location = job_context.get("location") or ""
+    skills = ", ".join(profile.get("skills") or [])
+    bio = (profile.get("bio") or "").strip()
+    description = (job_context.get("description") or "").strip()
+    requirements = (job_context.get("requirements") or "").strip()
+    extra_context = (job_context.get("additional_context") or "").strip()
+    first_experience = (profile.get("experiences") or [{}])[0]
+    first_education = (profile.get("educations") or [{}])[0]
+
+    def _continuation_sentence(text: str) -> str:
+        cleaned = text.strip()
+        if not cleaned:
+            return ""
+        cleaned = re.sub(r"^I\s+", "", cleaned, flags=re.IGNORECASE)
+        if len(cleaned) > 1:
+            cleaned = cleaned[0].lower() + cleaned[1:]
+        return cleaned.rstrip(".")
+
+    opening = (
+        f"I am writing to apply for the {role} role at {company}."
+        if not location
+        else (
+            f"I am writing to apply for the {role} role at {company} "
+            f"in {location}."
+        )
+    )
+
+    lines = [
+        f"Dear Hiring Team at {company},",
+        "",
+        opening,
+        "",
+    ]
+
+    if bio:
+        lines.append(
+            f"{bio} What draws me to this opportunity is the chance to "
+            "apply that background in a role where thoughtful execution "
+            "and steady improvement matter."
+        )
+    else:
+        lines.append(
+            "This opportunity stands out to me because it offers the kind "
+            "of work where curiosity, consistency, and clear communication "
+            "can make a real contribution."
+        )
+    lines.append("")
+
+    if first_experience and any(first_experience.values()):
+        experience_paragraph = (
+            f"In my work as {first_experience.get('title', 'a contributor')} at "
+            f"{first_experience.get('company', 'a previous organization')}, "
+            "I developed a stronger ability to manage responsibilities "
+            "carefully, collaborate with others, and produce dependable "
+            "results."
+        )
+        experience_description = (first_experience.get("description") or "").strip()
+        if experience_description:
+            experience_paragraph = (
+                f"{experience_paragraph} That experience included work "
+                f"where I {_continuation_sentence(experience_description)}."
+            )
+        lines.append(experience_paragraph)
+        lines.append("")
+
+    if first_education and any(first_education.values()):
+        education_paragraph = (
+            f"My academic experience in "
+            f"{first_education.get('field_of_study', 'my field')} at "
+            f"{first_education.get('school', 'school')} further "
+            "strengthened my ability to learn quickly and approach new "
+            "challenges with discipline."
+        )
+        education_description = (first_education.get("description") or "").strip()
+        if education_description:
+            education_paragraph = (
+                f"{education_paragraph} {education_description.rstrip('.')}."
+            )
+        lines.append(education_paragraph)
+        lines.append("")
+
+    if skills:
+        lines.append(
+            f"I would also bring strengths in {skills}, along with a "
+            "practical mindset and a strong willingness to keep learning "
+            "in support of the team."
+        )
+        lines.append("")
+
+    if requirements or description or extra_context:
+        lines.append(
+            "I am especially interested in the role's emphasis on "
+            f"{requirements or description or extra_context}, and I would "
+            "value the opportunity to contribute in a way that supports "
+            "those priorities."
+        )
+        lines.append("")
+
+    lines.extend(
+        [
+            "Thank you for your time and consideration. I would welcome "
+            f"the opportunity to discuss how my background and interest "
+            f"in {role} can support {company}.",
+            "",
+            "Sincerely,",
+            name,
+        ]
+    )
+
+    return "\n".join(lines).strip()
+
+
 def _resume_is_too_short(resume_text: str) -> bool:
     normalized = resume_text.strip()
     if len(normalized) < 280:
@@ -426,6 +1036,139 @@ def _cover_letter_is_too_short(cover_letter_text: str) -> bool:
     required_phrases = ["DEAR", "SINCERELY"]
     uppercase_text = normalized.upper()
     return any(phrase not in uppercase_text for phrase in required_phrases)
+
+
+def _normalize_cover_letter_text(text: str) -> str:
+    paragraphs = []
+    current_lines = []
+
+    for raw_line in text.splitlines():
+        line = " ".join(raw_line.split())
+        if not line:
+            if current_lines:
+                paragraphs.append(" ".join(current_lines).strip())
+                current_lines = []
+            continue
+        current_lines.append(line)
+
+    if current_lines:
+        paragraphs.append(" ".join(current_lines).strip())
+
+    normalized = "\n\n".join(paragraphs).strip()
+    normalized = re.sub(r"\bI\s+i\b", "I", normalized, flags=re.IGNORECASE)
+    normalized = re.sub(r"\bI\s+I\b", "I", normalized)
+    normalized = re.sub(r"\s+([,.!?;:])", r"\1", normalized)
+    return normalized
+
+
+def _build_local_improved_draft(
+    current_draft: str,
+    action: str,
+    document_type: str,
+    profile: Dict[str, Any],
+    job_context: Dict[str, str],
+) -> str:
+    cleaned = current_draft.strip()
+    if not cleaned:
+        return cleaned
+
+    if action == "rewrite":
+        if document_type == "cover_letter":
+            return _build_local_rewritten_cover_letter(profile, job_context)
+        return _build_local_rewritten_resume(profile, job_context)
+
+    if action == "professional":
+        if document_type == "cover_letter":
+            return _build_local_cover_letter_improvement(
+                profile,
+                job_context,
+                "professional",
+            )
+        return _build_local_resume_draft(profile, job_context)
+
+    if action == "shorten":
+        if document_type == "cover_letter":
+            return _build_local_cover_letter_improvement(
+                profile,
+                job_context,
+                "shorten",
+            )
+        paragraphs = [
+            paragraph.strip()
+            for paragraph in cleaned.split("\n\n")
+            if paragraph.strip()
+        ]
+        shortened_paragraphs = []
+        for paragraph in paragraphs:
+            lines = [line.strip() for line in paragraph.splitlines() if line.strip()]
+            shortened_paragraphs.append("\n".join(lines[:2]))
+        return "\n\n".join(shortened_paragraphs)
+
+    if action == "expand":
+        if document_type == "cover_letter":
+            return _build_local_cover_letter_improvement(
+                profile,
+                job_context,
+                "expand",
+            )
+        return _build_local_resume_draft(profile, job_context)
+
+    return cleaned
+
+
+def _normalized_text(value: str) -> str:
+    return " ".join(value.lower().split())
+
+
+def _text_change_ratio(source_text: str, updated_text: str) -> float:
+    return 1 - SequenceMatcher(
+        None,
+        _normalized_text(source_text),
+        _normalized_text(updated_text),
+    ).ratio()
+
+
+def _is_improved_draft_usable(
+    current_draft: str,
+    improved_draft: str,
+    action: str,
+    document_type: str,
+) -> bool:
+    normalized = improved_draft.strip()
+    if not normalized:
+        return False
+
+    if _normalized_text(current_draft) == _normalized_text(improved_draft):
+        return False
+
+    change_ratio = _text_change_ratio(current_draft, improved_draft)
+    if action == "rewrite" and change_ratio < 0.2:
+        return False
+    if action == "professional" and change_ratio < 0.2:
+        return False
+    if (
+        document_type == "cover_letter"
+        and action in {"rewrite", "professional", "shorten"}
+        and change_ratio < 0.08
+    ):
+        return False
+    if action == "expand" and (
+        change_ratio < 0.12 or len(normalized) <= len(current_draft.strip())
+    ):
+        return False
+    if action == "shorten" and len(normalized) >= len(current_draft.strip()):
+        return False
+
+    minimum_length = 80 if action == "shorten" else max(120, int(len(current_draft.strip()) * 0.55))
+    if len(normalized) < minimum_length:
+        return False
+
+    uppercase_text = normalized.upper()
+    if document_type == "resume":
+        required_resume_markers = ["SUMMARY", "EDUCATION", "EXPERIENCE"]
+        return all(marker in uppercase_text for marker in required_resume_markers)
+
+    return "DEAR" in uppercase_text and "SINCERELY" in uppercase_text
 
 
 def _extract_resume_text(response_json: Dict[str, Any]) -> str:
@@ -572,6 +1315,7 @@ def generate_cover_letter_draft(
     cover_letter_draft = _generate_text_with_gemini(prompt)
     if _cover_letter_is_too_short(cover_letter_draft):
         cover_letter_draft = _build_local_cover_letter_draft(profile, job_context)
+    cover_letter_draft = _normalize_cover_letter_text(cover_letter_draft)
 
     return CoverLetterDraftResponse(
         cover_letter_draft=cover_letter_draft,
@@ -582,4 +1326,63 @@ def generate_cover_letter_draft(
             "experience_count": len(profile.get("experiences") or []),
             "education_count": len(profile.get("educations") or []),
         },
+    )
+
+
+@router.post("/improve-draft", response_model=DraftImproveResponse)
+def improve_draft(
+    payload: DraftImproveRequest,
+    current_user: str = Depends(get_current_user),
+):
+    if not payload.current_draft.strip():
+        raise HTTPException(status_code=400, detail="Current draft is required.")
+
+    if payload.document_type not in {"resume", "cover_letter"}:
+        raise HTTPException(status_code=400, detail="Unsupported document type.")
+
+    if payload.action not in {"rewrite", "professional", "shorten", "expand"}:
+        raise HTTPException(status_code=400, detail="Unsupported improve action.")
+
+    profile = _get_profile_for_user(current_user)
+    job_context = _get_job_context(
+        ResumeDraftRequest(
+            tracked_job_id=payload.tracked_job_id,
+            job_title=payload.job_title,
+            company=payload.company,
+            location=payload.location,
+            description=payload.description,
+            requirements=payload.requirements,
+            additional_context=payload.additional_context,
+        ),
+        current_user,
+    )
+
+    prompt = _build_improve_draft_prompt(
+        profile=profile,
+        job_context=job_context,
+        document_type=payload.document_type,
+        current_draft=payload.current_draft,
+        action=payload.action,
+    )
+    improved_draft = _generate_text_with_gemini(prompt)
+    if not _is_improved_draft_usable(
+        current_draft=payload.current_draft,
+        improved_draft=improved_draft,
+        action=payload.action,
+        document_type=payload.document_type,
+    ):
+        improved_draft = _build_local_improved_draft(
+            current_draft=payload.current_draft,
+            action=payload.action,
+            document_type=payload.document_type,
+            profile=profile,
+            job_context=job_context,
+        )
+    if payload.document_type == "cover_letter":
+        improved_draft = _normalize_cover_letter_text(improved_draft)
+
+    return DraftImproveResponse(
+        improved_draft=improved_draft,
+        action=payload.action,
+        document_type=payload.document_type,
     )
