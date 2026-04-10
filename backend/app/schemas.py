@@ -71,6 +71,23 @@ class DraftImproveResponse(BaseModel):
     document_type: str
 
 
+class DraftSaveRequest(BaseModel):
+    document_type: str
+    current_draft: str
+    tracked_job_id: Optional[int] = None
+    job_title: str = ""
+    company: str = ""
+    location: str = ""
+    description: str = ""
+    requirements: str = ""
+    additional_context: str = ""
+
+
+class DraftSaveResponse(BaseModel):
+    message: str
+    document: dict
+
+
 class UserCreate(BaseModel):
     email: str
     password: str

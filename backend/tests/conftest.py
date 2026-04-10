@@ -63,6 +63,10 @@ class FakeQuery:
                 self._job_counter[0] += 1
                 data["id"] = self._job_counter[0]
                 self._store[data["id"]] = data
+            elif self._table == "documents":
+                self._job_counter[0] += 1
+                data["id"] = self._job_counter[0]
+                self._store[data["id"]] = data
             elif self._table == "users":
                 self._store[data["email"]] = data
             elif self._table == "profiles":
@@ -98,24 +102,30 @@ class FakeSupabase:
         self._users = {}
         self._profiles = {}
         self._jobs = {}
+        self._documents = {}
         self._skills = {}
         self._job_counter = [0]
+        self._document_counter = [0]
 
     def table(self, name):
         stores = {
             "users": self._users,
             "profiles": self._profiles,
             "jobs": self._jobs,
+            "documents": self._documents,
             "skills": self._skills,
         }
-        return FakeQuery(name, stores[name], self._job_counter)
+        counter = self._document_counter if name == "documents" else self._job_counter
+        return FakeQuery(name, stores[name], counter)
 
     def reset(self):
         self._users.clear()
         self._profiles.clear()
         self._jobs.clear()
+        self._documents.clear()
         self._skills.clear()
         self._job_counter[0] = 0
+        self._document_counter[0] = 0
 
 
 _fake_supabase = FakeSupabase()

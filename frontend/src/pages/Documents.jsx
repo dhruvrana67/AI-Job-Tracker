@@ -56,11 +56,12 @@ export default function Documents() {
   const [draftsByType, setDraftsByType] = useState({ resume: "", coverLetter: "" });
   const [isLoadingContext, setIsLoadingContext] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [isImproving, setIsImproving] = useState(false);
   const [activeImproveAction, setActiveImproveAction] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
   const draftText = draftsByType[documentType] || "";
-  const isBusy = isGenerating || isImproving;
+  const isBusy = isGenerating || isSaving || isImproving;
 
   useEffect(() => {
     let isMounted = true;
@@ -246,6 +247,61 @@ export default function Documents() {
     } finally {
       setIsImproving(false);
       setActiveImproveAction("");
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    if (!draftText.trim()) {
+      setStatus({ type: "error", message: "Generate a draft before saving it." });
+      return;
+    }
+
+    setIsSaving(true);
+    setStatus({ type: "", message: "" });
+
+    const payload = {
+      document_type: documentType === "resume" ? "resume" : "cover_letter",
+      current_draft: draftText,
+      ...(mode === "tracked"
+        ? { tracked_job_id: Number(selectedJobId) }
+        : manualContext),
+    };
+
+    try {
+      const response = await fetch("http://127.0.0.1:8000/documents/save-draft", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      let data = {};
+      try {
+        data = await response.json();
+      } catch {
+        data = {};
+      }
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Failed to save draft.");
+      }
+
+      setStatus({
+        type: "success",
+        message: data.message || `${documentLabel} draft saved successfully.`,
+      });
+    } catch (error) {
+      const message = error?.message === "Failed to fetch"
+        ? "Could not reach the save-draft endpoint. Restart the backend and verify the documents table is available."
+        : (error.message || "Failed to save draft.");
+      setStatus({
+        type: "error",
+        message,
+      });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -591,6 +647,14 @@ export default function Documents() {
               <div className="document-toolbar-group">
                 <div className="document-toolbar-label">Draft Actions</div>
                 <div className="document-toolbar-row document-toolbar-row-split">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleSaveDraft}
+                    disabled={!draftText || isBusy}
+                  >
+                    {isSaving ? "Saving..." : "Save Draft"}
+                  </button>
                   <button type="button" className="btn-secondary" onClick={handleCopy} disabled={!draftText || isBusy}>
                     Copy Draft
                   </button>

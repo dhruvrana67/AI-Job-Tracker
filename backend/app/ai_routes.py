@@ -2,7 +2,7 @@ import json
 import os
 import re
 from difflib import SequenceMatcher
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +11,8 @@ from app import config
 from app.auth_utils import get_current_user
 from app.schemas import (
     CoverLetterDraftResponse,
+    DraftSaveRequest,
+    DraftSaveResponse,
     DraftImproveRequest,
     DraftImproveResponse,
     ResumeDraftRequest,
@@ -110,6 +112,45 @@ def _get_job_context(payload: ResumeDraftRequest, current_user: str) -> Dict[str
         )
 
     return context
+
+
+def _saved_document_payload(
+    current_user: str,
+    document_type: str,
+    current_draft: str,
+    tracked_job_id: Optional[int],
+    job_context: Dict[str, str],
+) -> Dict[str, Any]:
+    role_title = job_context.get("job_title") or "Saved draft"
+    label = "Resume" if document_type == "resume" else "Cover Letter"
+    return {
+        "user_email": current_user,
+        "document_type": document_type,
+        "content": current_draft.strip(),
+        "tracked_job_id": tracked_job_id,
+        "title": f"{label} - {role_title}",
+        **job_context,
+    }
+
+
+def _legacy_saved_document_payload(
+    current_user: str,
+    document_type: str,
+    current_draft: str,
+    tracked_job_id: Optional[int],
+    job_context: Dict[str, str],
+) -> Dict[str, Any]:
+    role_title = job_context.get("job_title") or "Saved draft"
+    label = "Resume" if document_type == "resume" else "Cover Letter"
+    return {
+        "user_email": current_user,
+        "doc_type": document_type,
+        "content": current_draft.strip(),
+        "job_id": tracked_job_id,
+        "job_title": role_title,
+        "company": job_context.get("company", ""),
+        "title": f"{label} - {role_title}",
+    }
 
 
 def _build_resume_prompt(profile: Dict[str, Any], job_context: Dict[str, str]) -> str:
@@ -420,6 +461,157 @@ def _build_local_resume_draft(profile: Dict[str, Any], job_context: Dict[str, st
     lines.append("SKILLS")
     skills = profile.get("skills") or []
     lines.append(", ".join(skills) if skills else "Skills available upon request.")
+
+    return "\n".join(lines).strip()
+
+
+def _build_local_expanded_resume(
+    profile: Dict[str, Any],
+    job_context: Dict[str, str],
+) -> str:
+    role = job_context.get("job_title") or "the target role"
+    company = job_context.get("company") or "the company"
+    description = (job_context.get("description") or "").strip()
+    requirements = (job_context.get("requirements") or "").strip()
+    extra_context = (job_context.get("additional_context") or "").strip()
+    skills = [skill.strip() for skill in (profile.get("skills") or []) if skill.strip()]
+    bio = (profile.get("bio") or "").strip()
+
+    lines = [profile.get("name") or "Candidate"]
+    contact_line = _build_contact_line(profile)
+    if contact_line:
+        lines.append(contact_line)
+
+    lines.extend(["", "PROFESSIONAL SUMMARY"])
+    summary_sentences = []
+    if bio:
+        summary_sentences.append(bio.rstrip("."))
+    else:
+        summary_sentences.append(
+            "Early-career candidate with developing technical and collaborative "
+            "experience"
+        )
+    summary_sentences.append(
+        f"Prepared to contribute in {role} opportunities at {company} with a "
+        "professional, dependable approach to execution"
+    )
+    if requirements:
+        summary_sentences.append(
+            f"Especially aligned with work involving {requirements.strip().rstrip('.')}"
+        )
+    elif description or extra_context:
+        summary_sentences.append(
+            "Motivated by roles that emphasize "
+            f"{(description or extra_context).strip().rstrip('.')}"
+        )
+    if skills:
+        summary_sentences.append(
+            f"Brings strengths in {', '.join(skills[:5])}"
+        )
+    lines.append(". ".join(sentence.rstrip(".") for sentence in summary_sentences) + ".")
+
+    educations = profile.get("educations") or []
+    lines.extend(["", "EDUCATION"])
+    if educations:
+        for education in educations:
+            school = education.get("school", "").strip() or "Education"
+            degree = education.get("degree", "").strip()
+            field = education.get("field_of_study", "").strip()
+            location = education.get("location", "").strip()
+            date_range = _format_date_range(
+                education.get("start_date", "").strip(),
+                education.get("end_date", "").strip(),
+                bool(education.get("is_current")),
+            )
+            description_text = (education.get("description") or "").strip()
+
+            lines.append(school)
+            if degree and field:
+                lines.append(f"{degree} in {field}")
+            elif degree or field:
+                lines.append(degree or field)
+
+            meta_line = " | ".join(part for part in [location, date_range] if part)
+            if meta_line:
+                lines.append(meta_line)
+
+            if description_text:
+                lines.append(description_text)
+            elif field:
+                lines.append(
+                    f"Academic preparation in {field} that supports continued growth "
+                    f"for {role} work."
+                )
+            lines.append("")
+    else:
+        lines.append("Education details available upon request.")
+        lines.append("")
+
+    experiences = profile.get("experiences") or []
+    lines.append("EXPERIENCE")
+    if experiences:
+        for experience in experiences:
+            title = experience.get("title", "").strip() or "Experience"
+            company_name = experience.get("company", "").strip()
+            location = experience.get("location", "").strip()
+            date_range = _format_date_range(
+                experience.get("start_date", "").strip(),
+                experience.get("end_date", "").strip(),
+                bool(experience.get("is_current")),
+            )
+            description_text = (experience.get("description") or "").strip()
+
+            header = " at ".join(part for part in [title, company_name] if part)
+            lines.append(header or title)
+            meta_line = " | ".join(part for part in [location, date_range] if part)
+            if meta_line:
+                lines.append(meta_line)
+
+            if description_text:
+                lines.append(f"- {description_text.rstrip('.')}.")
+            else:
+                lines.append(
+                    f"- Supported day-to-day work with reliability, organization, "
+                    f"and attention to detail in {title.lower()} responsibilities."
+                )
+
+            lines.append(
+                f"- Built experience relevant to {role} expectations through "
+                "problem-solving, collaboration, and steady follow-through."
+            )
+            if requirements:
+                lines.append(
+                    f"- Strengthened readiness for work involving "
+                    f"{requirements.rstrip('.')}."
+                )
+            elif skills:
+                lines.append(
+                    f"- Applied and developed skills such as "
+                    f"{', '.join(skills[:4])} in practical settings."
+                )
+            lines.append("")
+    else:
+        lines.append(
+            f"- Continuing to build relevant experience for {role} work through "
+            "coursework, projects, and hands-on learning."
+        )
+        lines.append(
+            "- Demonstrates a willingness to learn quickly, communicate clearly, "
+            "and contribute consistently."
+        )
+        lines.append("")
+
+    lines.append("SKILLS")
+    if skills:
+        lines.append(f"Technical: {', '.join(skills)}")
+        lines.append(
+            "Professional: Communication, collaboration, adaptability, and "
+            "attention to detail"
+        )
+    else:
+        lines.append(
+            "Technical and professional skills available from the candidate profile."
+        )
 
     return "\n".join(lines).strip()
 
@@ -1111,7 +1303,7 @@ def _build_local_improved_draft(
                 job_context,
                 "expand",
             )
-        return _build_local_resume_draft(profile, job_context)
+        return _build_local_expanded_resume(profile, job_context)
 
     return cleaned
 
@@ -1153,7 +1345,8 @@ def _is_improved_draft_usable(
     ):
         return False
     if action == "expand" and (
-        change_ratio < 0.12 or len(normalized) <= len(current_draft.strip())
+        change_ratio < 0.18
+        or len(normalized) <= int(len(current_draft.strip()) * 1.1)
     ):
         return False
     if action == "shorten" and len(normalized) >= len(current_draft.strip()):
@@ -1326,6 +1519,82 @@ def generate_cover_letter_draft(
             "experience_count": len(profile.get("experiences") or []),
             "education_count": len(profile.get("educations") or []),
         },
+    )
+
+
+@router.post("/save-draft", response_model=DraftSaveResponse)
+def save_draft(
+    payload: DraftSaveRequest,
+    current_user: str = Depends(get_current_user),
+):
+    if not payload.current_draft.strip():
+        raise HTTPException(status_code=400, detail="Current draft is required.")
+
+    if payload.document_type not in {"resume", "cover_letter"}:
+        raise HTTPException(status_code=400, detail="Unsupported document type.")
+
+    job_context = _get_job_context(
+        ResumeDraftRequest(
+            tracked_job_id=payload.tracked_job_id,
+            job_title=payload.job_title,
+            company=payload.company,
+            location=payload.location,
+            description=payload.description,
+            requirements=payload.requirements,
+            additional_context=payload.additional_context,
+        ),
+        current_user,
+    )
+    document = _saved_document_payload(
+        current_user=current_user,
+        document_type=payload.document_type,
+        current_draft=payload.current_draft,
+        tracked_job_id=payload.tracked_job_id,
+        job_context=job_context,
+    )
+    try:
+        result = config.supabase.table("documents").insert(document).execute()
+    except Exception as primary_exc:
+        legacy_document = _legacy_saved_document_payload(
+            current_user=current_user,
+            document_type=payload.document_type,
+            current_draft=payload.current_draft,
+            tracked_job_id=payload.tracked_job_id,
+            job_context=job_context,
+        )
+        try:
+            result = config.supabase.table("documents").insert(
+                legacy_document
+            ).execute()
+            raw_saved_document = result.data[0] if result.data else legacy_document
+            saved_document = {
+                **raw_saved_document,
+                "document_type": payload.document_type,
+                "tracked_job_id": payload.tracked_job_id,
+                "location": job_context.get("location", ""),
+                "description": job_context.get("description", ""),
+                "requirements": job_context.get("requirements", ""),
+                "additional_context": job_context.get("additional_context", ""),
+            }
+        except Exception as legacy_exc:
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Unable to save this draft right now. "
+                    f"Primary save error: {primary_exc}. "
+                    f"Legacy save error: {legacy_exc}."
+                ),
+            ) from legacy_exc
+    else:
+        saved_document = result.data[0] if result.data else document
+    label = "Resume" if payload.document_type == "resume" else "Cover letter"
+
+    return DraftSaveResponse(
+        message=(
+            f"{label} draft saved for "
+            f"{job_context.get('job_title') or 'your selected role'}."
+        ),
+        document=saved_document,
     )
 
 
