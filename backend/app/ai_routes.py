@@ -733,7 +733,8 @@ def _build_local_cover_letter_improvement(
         experience_description = (first_experience.get("description") or "").strip()
         if experience_description:
             experience_paragraph = (
-                f"{experience_paragraph} In that role, I {_continuation_sentence(experience_description)}."
+                f"{experience_paragraph} In that role, I "
+                f"{_continuation_sentence(experience_description)}."
             )
         lines.append(experience_paragraph)
         lines.append("")
@@ -803,12 +804,14 @@ def _build_local_rewritten_resume(
     lines.extend(["", "SUMMARY"])
     if bio:
         lines.append(
-            f"{bio} Prepared to contribute thoughtful, reliable work in {role} opportunities "
-            f"with {company}, with emphasis on practical execution, communication, and steady growth."
+            f"{bio} Prepared to contribute thoughtful, reliable work in "
+            f"{role} opportunities with {company}, with emphasis on "
+            "practical execution, communication, and steady growth."
         )
     else:
         lines.append(
-            f"Early-career candidate prepared to support {role} work at {company} through strong "
+            f"Early-career candidate prepared to support {role} work at "
+            f"{company} through strong "
             "foundational skills, adaptability, and consistent follow-through."
         )
 
@@ -868,12 +871,23 @@ def _build_local_rewritten_resume(
             description = (experience.get("description") or "").strip()
             if description:
                 bullet_text = description.rstrip(".")
-                lines.append(f"- Delivered work involving {bullet_text[0].lower() + bullet_text[1:]}" if len(bullet_text) > 1 else f"- {bullet_text}")
+                lines.append(
+                    f"- Delivered work involving "
+                    f"{bullet_text[0].lower() + bullet_text[1:]}"
+                    if len(bullet_text) > 1
+                    else f"- {bullet_text}"
+                )
             else:
-                lines.append("- Contributed to team goals with reliability, organization, and attention to detail.")
+                lines.append(
+                    "- Contributed to team goals with reliability, "
+                    "organization, and attention to detail."
+                )
             lines.append("")
     else:
-        lines.append("- Practical experience is developing through coursework, projects, and hands-on learning.")
+        lines.append(
+            "- Practical experience is developing through coursework, "
+            "projects, and hands-on learning."
+        )
         lines.append("")
 
     lines.append("SKILLS")
@@ -913,7 +927,10 @@ def _build_local_rewritten_cover_letter(
     opening = (
         f"I am writing to apply for the {role} role at {company}."
         if not location
-        else f"I am writing to apply for the {role} role at {company} in {location}."
+        else (
+            f"I am writing to apply for the {role} role at {company} "
+            f"in {location}."
+        )
     )
 
     lines = [
@@ -925,31 +942,42 @@ def _build_local_rewritten_cover_letter(
 
     if bio:
         lines.append(
-            f"{bio} What draws me to this opportunity is the chance to apply that background in a role where thoughtful execution and steady improvement matter."
+            f"{bio} What draws me to this opportunity is the chance to "
+            "apply that background in a role where thoughtful execution "
+            "and steady improvement matter."
         )
     else:
         lines.append(
-            "This opportunity stands out to me because it offers the kind of work where curiosity, consistency, and clear communication can make a real contribution."
+            "This opportunity stands out to me because it offers the kind "
+            "of work where curiosity, consistency, and clear communication "
+            "can make a real contribution."
         )
     lines.append("")
 
     if first_experience and any(first_experience.values()):
         experience_paragraph = (
             f"In my work as {first_experience.get('title', 'a contributor')} at "
-            f"{first_experience.get('company', 'a previous organization')}, I developed a stronger ability to manage responsibilities carefully, collaborate with others, and produce dependable results."
+            f"{first_experience.get('company', 'a previous organization')}, "
+            "I developed a stronger ability to manage responsibilities "
+            "carefully, collaborate with others, and produce dependable "
+            "results."
         )
         experience_description = (first_experience.get("description") or "").strip()
         if experience_description:
             experience_paragraph = (
-                f"{experience_paragraph} That experience included work where I {_continuation_sentence(experience_description)}."
+                f"{experience_paragraph} That experience included work "
+                f"where I {_continuation_sentence(experience_description)}."
             )
         lines.append(experience_paragraph)
         lines.append("")
 
     if first_education and any(first_education.values()):
         education_paragraph = (
-            f"My academic experience in {first_education.get('field_of_study', 'my field')} at "
-            f"{first_education.get('school', 'school')} further strengthened my ability to learn quickly and approach new challenges with discipline."
+            f"My academic experience in "
+            f"{first_education.get('field_of_study', 'my field')} at "
+            f"{first_education.get('school', 'school')} further "
+            "strengthened my ability to learn quickly and approach new "
+            "challenges with discipline."
         )
         education_description = (first_education.get("description") or "").strip()
         if education_description:
@@ -961,19 +989,26 @@ def _build_local_rewritten_cover_letter(
 
     if skills:
         lines.append(
-            f"I would also bring strengths in {skills}, along with a practical mindset and a strong willingness to keep learning in support of the team."
+            f"I would also bring strengths in {skills}, along with a "
+            "practical mindset and a strong willingness to keep learning "
+            "in support of the team."
         )
         lines.append("")
 
     if requirements or description or extra_context:
         lines.append(
-            f"I am especially interested in the role's emphasis on {requirements or description or extra_context}, and I would value the opportunity to contribute in a way that supports those priorities."
+            "I am especially interested in the role's emphasis on "
+            f"{requirements or description or extra_context}, and I would "
+            "value the opportunity to contribute in a way that supports "
+            "those priorities."
         )
         lines.append("")
 
     lines.extend(
         [
-            f"Thank you for your time and consideration. I would welcome the opportunity to discuss how my background and interest in {role} can support {company}.",
+            "Thank you for your time and consideration. I would welcome "
+            f"the opportunity to discuss how my background and interest "
+            f"in {role} can support {company}.",
             "",
             "Sincerely,",
             name,
