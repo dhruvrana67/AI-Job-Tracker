@@ -4,7 +4,12 @@ import JobCard from "./JobCard";
 
 const API_BASE = "http://127.0.0.1:8000";
 
-export default function JobList({ refresh, query = "", onJobsLoaded }) {
+export default function JobList({
+  refresh,
+  query = "",
+  jobsOverride = null,
+  onJobsLoaded,
+}) {
   const [jobs, setJobs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -62,6 +67,8 @@ export default function JobList({ refresh, query = "", onJobsLoaded }) {
     };
   }, [refresh, token, query, onJobsLoaded]);
 
+  const visibleJobs = Array.isArray(jobsOverride) ? jobsOverride : jobs;
+
   if (isLoading) {
     return (
       <p style={{ color: "var(--text-muted)", textAlign: "center" }}>
@@ -70,7 +77,7 @@ export default function JobList({ refresh, query = "", onJobsLoaded }) {
     );
   }
 
-  if (jobs.length === 0) {
+  if (visibleJobs.length === 0) {
     return (
       <p style={{ color: "var(--text-muted)" }}>
         {query
@@ -82,7 +89,7 @@ export default function JobList({ refresh, query = "", onJobsLoaded }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      {jobs.map((job) => (
+      {visibleJobs.map((job) => (
         <JobCard key={job.id} job={job} />
       ))}
     </div>

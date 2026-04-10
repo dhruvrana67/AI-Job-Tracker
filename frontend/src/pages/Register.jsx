@@ -36,7 +36,7 @@ export default function Register() {
       // Log in immediately if the backend provides a token
       if (data.access_token) {
         login(data.access_token);
-        navigate("/");
+        navigate("/", { replace: true });
       } else {
         setMessage("Account created! Redirecting to login...");
         setTimeout(() => navigate("/login"), 1500);

@@ -52,6 +52,25 @@ class CoverLetterDraftResponse(BaseModel):
     profile_snapshot: dict
 
 
+class DraftImproveRequest(BaseModel):
+    document_type: str
+    current_draft: str
+    action: str
+    tracked_job_id: Optional[int] = None
+    job_title: str = ""
+    company: str = ""
+    location: str = ""
+    description: str = ""
+    requirements: str = ""
+    additional_context: str = ""
+
+
+class DraftImproveResponse(BaseModel):
+    improved_draft: str
+    action: str
+    document_type: str
+
+
 class UserCreate(BaseModel):
     email: str
     password: str

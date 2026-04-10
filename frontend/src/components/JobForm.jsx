@@ -47,7 +47,7 @@ export default function JobForm({ onJobCreated }) {
 
   return (
     <div className="card" style={{ marginBottom: "24px" }}>
-      <h2 style={{ marginBottom: "16px" }}>Add a Job</h2>
+      <h2 style={{ marginBottom: "16px", textAlign: "center" }}>Add a Job</h2>
       <form onSubmit={handleSubmit} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
         <input name="title" placeholder="Job Title" value={form.title} onChange={handleChange} />
         <input name="company" placeholder="Company" value={form.company} onChange={handleChange} />

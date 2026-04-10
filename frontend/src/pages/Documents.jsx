@@ -35,7 +35,7 @@ function ProfileReadiness({ profile }) {
       }}
     >
       {stats.map((item) => (
-        <div key={item.label} className="card" style={{ padding: "16px" }}>
+        <div key={item.label} className="document-stat-card">
           <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>{item.label}</div>
           <div style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-strong)" }}>{item.value}</div>
         </div>
@@ -53,10 +53,14 @@ export default function Documents() {
   const [mode, setMode] = useState("tracked");
   const [selectedJobId, setSelectedJobId] = useState("");
   const [manualContext, setManualContext] = useState(EMPTY_MANUAL_CONTEXT);
-  const [draftText, setDraftText] = useState("");
+  const [draftsByType, setDraftsByType] = useState({ resume: "", coverLetter: "" });
   const [isLoadingContext, setIsLoadingContext] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isImproving, setIsImproving] = useState(false);
+  const [activeImproveAction, setActiveImproveAction] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
+  const draftText = draftsByType[documentType] || "";
+  const isBusy = isGenerating || isImproving;
 
   useEffect(() => {
     let isMounted = true;
@@ -126,7 +130,7 @@ export default function Documents() {
   const handleGenerate = async () => {
     setIsGenerating(true);
     setStatus({ type: "", message: "" });
-    setDraftText("");
+    setDraftsByType((current) => ({ ...current, [documentType]: "" }));
 
     const payload = mode === "tracked"
       ? { tracked_job_id: Number(selectedJobId) }
@@ -152,7 +156,10 @@ export default function Documents() {
         throw new Error(data.detail || "Failed to generate resume draft.");
       }
 
-      setDraftText(data.resume_draft || data.cover_letter_draft || "");
+      setDraftsByType((current) => ({
+        ...current,
+        [documentType]: data.resume_draft || data.cover_letter_draft || "",
+      }));
       setStatus({
         type: "success",
         message: `${label} draft generated for ${data.based_on_job.job_title || "your selected role"}.`,
@@ -173,6 +180,72 @@ export default function Documents() {
       setStatus({ type: "success", message: "Draft copied to your clipboard." });
     } catch {
       setStatus({ type: "error", message: "Copy failed. You can still select and copy the text manually." });
+    }
+  };
+
+  const handleDraftTextChange = (event) => {
+    const { value } = event.target;
+    setDraftsByType((current) => ({ ...current, [documentType]: value }));
+  };
+
+  const handleClearDraft = () => {
+    setDraftsByType((current) => ({ ...current, [documentType]: "" }));
+    setStatus({ type: "success", message: `${documentLabel} draft cleared.` });
+  };
+
+  const handleImproveDraft = async (action) => {
+    if (!draftText.trim()) {
+      setStatus({ type: "error", message: "Generate a draft before using improve actions." });
+      return;
+    }
+
+    setIsImproving(true);
+    setActiveImproveAction(action);
+    setStatus({ type: "", message: "" });
+
+    const payload = {
+      document_type: documentType === "resume" ? "resume" : "cover_letter",
+      current_draft: draftText,
+      action,
+      ...(mode === "tracked"
+        ? { tracked_job_id: Number(selectedJobId) }
+        : manualContext),
+    };
+
+    try {
+      const response = await fetch("http://127.0.0.1:8000/documents/improve-draft", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || "Failed to improve draft.");
+      }
+
+      setDraftsByType((current) => ({
+        ...current,
+        [documentType]: data.improved_draft || draftText,
+      }));
+      const actionLabels = {
+        rewrite: "rewritten",
+        professional: "more professional",
+        shorten: "shortened",
+        expand: "expanded",
+      };
+      setStatus({ type: "success", message: `Draft successfully ${actionLabels[action] || "updated"}.` });
+    } catch (error) {
+      setStatus({
+        type: "error",
+        message: error.message || "Failed to improve draft.",
+      });
+    } finally {
+      setIsImproving(false);
+      setActiveImproveAction("");
     }
   };
 
@@ -243,21 +316,37 @@ export default function Documents() {
     printWindow.print();
   };
 
-  const generateDisabled = isGenerating || (mode === "tracked" ? !selectedJobId : !manualContext.job_title.trim() || !manualContext.company.trim());
+  const generateDisabled = isBusy || (mode === "tracked" ? !selectedJobId : !manualContext.job_title.trim() || !manualContext.company.trim());
   const documentLabel = documentType === "resume" ? "Resume" : "Cover Letter";
 
   return (
     <PageShell
-      title={`AI ${documentLabel} Draft`}
-      subtitle={`Generate a tailored ${documentLabel.toLowerCase()} draft from your profile plus a saved job or pasted job context.`}
+      title="Documents"
       maxWidth="1100px"
+      centeredHeader
     >
       <div style={{ display: "grid", gap: "24px" }}>
-        <div className="card" style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+        <div style={{ textAlign: "center" }}>
+          <h2 style={{ marginBottom: "6px" }}>{`AI ${documentLabel} Draft`}</h2>
+          <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+            {`Generate a tailored ${documentLabel.toLowerCase()} draft from your profile plus a saved job or pasted job context.`}
+          </p>
+        </div>
+
+        <div
+          className="card document-type-switcher"
+          style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap",
+            justifyContent: "center",
+          }}
+        >
           <button
             type="button"
             className={documentType === "resume" ? "" : "btn-secondary"}
             onClick={() => setDocumentType("resume")}
+            disabled={isBusy}
           >
             Resume Draft
           </button>
@@ -265,24 +354,30 @@ export default function Documents() {
             type="button"
             className={documentType === "coverLetter" ? "" : "btn-secondary"}
             onClick={() => setDocumentType("coverLetter")}
+            disabled={isBusy}
           >
             Cover Letter Draft
           </button>
         </div>
 
-        <div className="card" style={{ display: "grid", gap: "16px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
-            <div>
-              <h2 style={{ marginBottom: "6px" }}>Profile Readiness</h2>
-              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                The generator works best when your profile has concrete skills, experience, and education details.
-              </p>
+        <div className="card" style={{ display: "flex", flexDirection: "column", padding: "0", overflow: "hidden" }}>
+          <div className="document-preview-header">
+            <div className="document-preview-topline">
+              <div>
+                <h2 style={{ marginBottom: "6px" }}>Profile Readiness</h2>
+                <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "0" }}>
+                  The generator works best when your profile has concrete skills, experience, and education details.
+                </p>
+              </div>
+              <button type="button" className="btn-secondary" onClick={() => navigate("/profile")}>
+                Update Profile
+              </button>
             </div>
-            <button type="button" className="btn-secondary" onClick={() => navigate("/profile")}>
-              Update Profile
-            </button>
           </div>
-          <ProfileReadiness profile={profile} />
+          <div className="document-editor-shell">
+            <div className="document-editor-heading">Profile Snapshot</div>
+            <ProfileReadiness profile={profile} />
+          </div>
         </div>
 
         <div
@@ -293,112 +388,6 @@ export default function Documents() {
             alignItems: "start",
           }}
         >
-          <div className="card" style={{ display: "grid", gap: "16px" }}>
-            <div>
-              <h2 style={{ marginBottom: "6px" }}>Job Context</h2>
-              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                Pick one of your tracked jobs or paste extra context for a role you have not saved yet.
-              </p>
-            </div>
-
-            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className={mode === "tracked" ? "" : "btn-secondary"}
-                onClick={() => setMode("tracked")}
-                disabled={jobs.length === 0}
-              >
-                Use Tracked Job
-              </button>
-              <button
-                type="button"
-                className={mode === "manual" ? "" : "btn-secondary"}
-                onClick={() => setMode("manual")}
-              >
-                Paste Job Details
-              </button>
-            </div>
-
-            {isLoadingContext ? (
-              <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>Loading your profile and jobs...</p>
-            ) : mode === "tracked" ? (
-              <div style={{ display: "grid", gap: "12px" }}>
-                <label>
-                  Saved Job
-                  <select value={selectedJobId} onChange={(event) => setSelectedJobId(event.target.value)} style={{ marginTop: "6px" }}>
-                    {jobs.length === 0 ? (
-                      <option value="">No saved jobs available</option>
-                    ) : (
-                      jobs.map((job) => (
-                        <option key={job.id} value={job.id}>
-                          {job.title} at {job.company}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </label>
-                <p style={{ color: "var(--text-muted)", fontSize: "13px" }}>
-                  We’ll use the saved role title, company, location, and contact notes as job context.
-                </p>
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: "12px" }}>
-                <label>
-                  Job Title
-                  <input name="job_title" value={manualContext.job_title} onChange={handleManualChange} style={{ marginTop: "6px" }} />
-                </label>
-                <label>
-                  Company
-                  <input name="company" value={manualContext.company} onChange={handleManualChange} style={{ marginTop: "6px" }} />
-                </label>
-                <label>
-                  Location
-                  <input name="location" value={manualContext.location} onChange={handleManualChange} style={{ marginTop: "6px" }} />
-                </label>
-                <label>
-                  Job Description
-                  <textarea
-                    name="description"
-                    rows="5"
-                    value={manualContext.description}
-                    onChange={handleManualChange}
-                    style={{ marginTop: "6px", minHeight: "140px", resize: "vertical" }}
-                  />
-                </label>
-                <label>
-                  Requirements
-                  <textarea
-                    name="requirements"
-                    rows="4"
-                    value={manualContext.requirements}
-                    onChange={handleManualChange}
-                    style={{ marginTop: "6px", minHeight: "120px", resize: "vertical" }}
-                  />
-                </label>
-                <label>
-                  Extra Notes
-                  <textarea
-                    name="additional_context"
-                    rows="3"
-                    value={manualContext.additional_context}
-                    onChange={handleManualChange}
-                    style={{ marginTop: "6px", minHeight: "110px", resize: "vertical" }}
-                  />
-                </label>
-              </div>
-            )}
-
-            <button type="button" onClick={handleGenerate} disabled={generateDisabled}>
-              {isGenerating ? "Generating..." : `Generate ${documentLabel} Draft`}
-            </button>
-
-            {status.message ? (
-              <p style={{ color: status.type === "error" ? "var(--danger)" : "var(--success)", fontSize: "14px" }}>
-                {status.message}
-              </p>
-            ) : null}
-          </div>
-
           <div
             className="card"
             style={{
@@ -406,55 +395,263 @@ export default function Documents() {
               flexDirection: "column",
               gap: "0",
               minHeight: "100%",
+              padding: "0",
+              overflow: "hidden",
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "stretch",
-                justifyContent: "flex-start",
-                gap: "4px",
-                marginBottom: "4px",
-              }}
-            >
-              <h2 style={{ marginBottom: "0" }}>{documentLabel} Preview</h2>
-              <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "0" }}>
-                Review the AI draft, make edits, and copy or download it.
-              </p>
-              <div
-                style={{
-                  display: "flex",
-                  gap: "10px",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  paddingTop: "0",
-                  marginTop: "0",
-                  marginBottom: "8px",
-                }}
-              >
-                <button type="button" className="btn-secondary" onClick={handleCopy} disabled={!draftText}>
-                  Copy Draft
-                </button>
-                <button type="button" className="btn-secondary" onClick={handleDownloadPdf} disabled={!draftText}>
-                  Download PDF
-                </button>
+            <div className="document-preview-header">
+              <div className="document-preview-topline">
+                <div className="document-section-intro">
+                  <h2 style={{ marginBottom: "6px" }}>Job Context</h2>
+                  <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "0" }}>
+                    Pick one of your tracked jobs or paste extra context for a role you have not saved yet.
+                  </p>
+                </div>
+              </div>
+
+              <div className="document-toolbar-group">
+                <div className="document-toolbar-label">Context Source</div>
+                <div className="document-toolbar-row">
+                  <button
+                    type="button"
+                    className={mode === "tracked" ? "" : "btn-secondary"}
+                    onClick={() => setMode("tracked")}
+                    disabled={jobs.length === 0 || isBusy}
+                  >
+                    Use Tracked Job
+                  </button>
+                  <button
+                    type="button"
+                    className={mode === "manual" ? "" : "btn-secondary"}
+                    onClick={() => setMode("manual")}
+                    disabled={isBusy}
+                  >
+                    Paste Job Details
+                  </button>
+                </div>
               </div>
             </div>
 
-            <textarea
-              value={draftText}
-              onChange={(event) => setDraftText(event.target.value)}
-              placeholder={`Your generated ${documentLabel.toLowerCase()} draft will appear here.`}
-              rows="20"
-              style={{
-                width: "100%",
-                resize: "vertical",
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                marginTop: "0",
-                minHeight: "420px",
-              }}
-            />
+            <div className="document-editor-shell">
+              <div className="document-editor-heading">
+                {mode === "tracked" ? "Tracked Job Setup" : "Manual Job Details"}
+              </div>
+
+              {isLoadingContext ? (
+                <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>Loading your profile and jobs...</p>
+              ) : mode === "tracked" ? (
+                <div style={{ display: "grid", gap: "12px", maxWidth: "320px" }}>
+                  <label>
+                    Saved Job
+                    <select
+                      value={selectedJobId}
+                      onChange={(event) => setSelectedJobId(event.target.value)}
+                      style={{ marginTop: "6px" }}
+                    >
+                      {jobs.length === 0 ? (
+                        <option value="">No saved jobs available</option>
+                      ) : (
+                        jobs.map((job) => (
+                          <option key={job.id} value={job.id}>
+                            {job.title} at {job.company}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                  <p style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                    We’ll use the saved role title, company, location, and contact notes as job context.
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: "12px" }}>
+                  <label>
+                    Job Title
+                    <input
+                      name="job_title"
+                      value={manualContext.job_title}
+                      onChange={handleManualChange}
+                      style={{ marginTop: "6px" }}
+                    />
+                  </label>
+                  <label>
+                    Company
+                    <input
+                      name="company"
+                      value={manualContext.company}
+                      onChange={handleManualChange}
+                      style={{ marginTop: "6px" }}
+                    />
+                  </label>
+                  <label>
+                    Location
+                    <input
+                      name="location"
+                      value={manualContext.location}
+                      onChange={handleManualChange}
+                      style={{ marginTop: "6px" }}
+                    />
+                  </label>
+                  <label>
+                    Job Description
+                    <textarea
+                      name="description"
+                      rows="5"
+                      value={manualContext.description}
+                      onChange={handleManualChange}
+                      style={{ marginTop: "6px", minHeight: "140px", resize: "vertical" }}
+                    />
+                  </label>
+                  <label>
+                    Requirements
+                    <textarea
+                      name="requirements"
+                      rows="4"
+                      value={manualContext.requirements}
+                      onChange={handleManualChange}
+                      style={{ marginTop: "6px", minHeight: "120px", resize: "vertical" }}
+                    />
+                  </label>
+                  <label>
+                    Extra Notes
+                    <textarea
+                      name="additional_context"
+                      rows="3"
+                      value={manualContext.additional_context}
+                      onChange={handleManualChange}
+                      style={{ marginTop: "6px", minHeight: "110px", resize: "vertical" }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              <button type="button" onClick={handleGenerate} disabled={generateDisabled}>
+                {isGenerating ? "Generating..." : `Generate ${documentLabel} Draft`}
+              </button>
+
+              {status.message ? (
+                <p style={{ color: status.type === "error" ? "var(--danger)" : "var(--success)", fontSize: "14px" }}>
+                  {status.message}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            className="card"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+              minHeight: "100%",
+              padding: "0",
+              overflow: "hidden",
+            }}
+          >
+            <div className="document-preview-header">
+              <div className="document-preview-topline">
+                <div className="document-section-intro">
+                  <h2 style={{ marginBottom: "6px" }}>{documentLabel} Preview</h2>
+                  <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: "0" }}>
+                    Review the AI draft, make edits, and export a clean final version.
+                  </p>
+                </div>
+              </div>
+
+              <div className="document-toolbar-group">
+                <div className="document-toolbar-label">Improve Draft</div>
+                <div className="document-toolbar-row">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => handleImproveDraft("professional")}
+                    disabled={!draftText || isBusy}
+                  >
+                    {activeImproveAction === "professional" ? "Improving..." : "Professional"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => handleImproveDraft("shorten")}
+                    disabled={!draftText || isBusy}
+                  >
+                    {activeImproveAction === "shorten" ? "Improving..." : "Shorten"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => handleImproveDraft("expand")}
+                    disabled={!draftText || isBusy}
+                  >
+                    {activeImproveAction === "expand" ? "Improving..." : "Expand"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="document-toolbar-group">
+                <div className="document-toolbar-label">Draft Actions</div>
+                <div className="document-toolbar-row document-toolbar-row-split">
+                  <button type="button" className="btn-secondary" onClick={handleCopy} disabled={!draftText || isBusy}>
+                    Copy Draft
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleDownloadPdf}
+                    disabled={!draftText || isBusy}
+                  >
+                    Download PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="document-editor-shell">
+              <div className="document-editor-heading">
+                {draftText ? `${documentLabel} Draft Editor` : `Start your ${documentLabel.toLowerCase()} here`}
+              </div>
+              <textarea
+                value={draftText}
+                onChange={handleDraftTextChange}
+                placeholder={`Your generated ${documentLabel.toLowerCase()} draft will appear here.`}
+                rows="20"
+                className="document-editor-textarea"
+                style={{
+                  width: "100%",
+                  resize: "vertical",
+                  fontFamily: documentType === "resume"
+                    ? '"Georgia", "Times New Roman", serif'
+                    : '"Georgia", "Times New Roman", serif',
+                  marginTop: "0",
+                  minHeight: "420px",
+                }}
+              />
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => handleImproveDraft("rewrite")}
+                  disabled={!draftText || isBusy}
+                >
+                  {activeImproveAction === "rewrite" ? "Rewriting..." : `Rewrite ${documentLabel}`}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleClearDraft}
+                  disabled={!draftText || isBusy}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
