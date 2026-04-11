@@ -1673,6 +1673,9 @@ def _select_distinct_rewrite(cleaned: str, candidates: list[str]) -> str:
 def _extract_resume_section_text(resume_text: str, section_name: str) -> str:
     lines = resume_text.splitlines()
     target = section_name.upper()
+    target_aliases = {target}
+    if target == "SUMMARY":
+        target_aliases.add("PROFESSIONAL SUMMARY")
     current_section = None
     collected = []
 
@@ -1688,7 +1691,7 @@ def _extract_resume_section_text(resume_text: str, section_name: str) -> str:
             current_section = uppercase
             continue
 
-        if current_section == target:
+        if current_section in target_aliases:
             collected.append(stripped)
 
     return "\n".join(line for line in collected).strip()
@@ -1708,10 +1711,10 @@ def _build_local_shortened_resume(
     if contact_line:
         lines.append(contact_line)
 
-    lines.extend(["", "PROFESSIONAL SUMMARY"])
+    lines.append("PROFESSIONAL SUMMARY")
     if bio:
         lines.append(
-            f"{bio.rstrip('.')} Prepared to contribute in {role} opportunities at "
+            f"{bio.rstrip('.')}. Prepared to contribute in {role} opportunities at "
             f"{company}."
         )
     else:
@@ -1720,40 +1723,27 @@ def _build_local_shortened_resume(
             f"opportunities at {company}."
         )
 
-    lines.extend(["", "EDUCATION"])
+    lines.append("EDUCATION")
     educations = profile.get("educations") or []
     if educations:
         education = educations[0]
         school = education.get("school", "").strip() or "Education"
-        degree = education.get("degree", "").strip()
-        field = education.get("field_of_study", "").strip()
         lines.append(school)
-        if degree and field:
-            lines.append(f"{degree} in {field}")
-        elif degree or field:
-            lines.append(degree or field)
     else:
         lines.append("Education details available upon request.")
 
-    lines.extend(["", "EXPERIENCE"])
+    lines.append("EXPERIENCE")
     experiences = profile.get("experiences") or []
     if experiences:
         experience = experiences[0]
         title = experience.get("title", "").strip() or "Experience"
-        company_name = experience.get("company", "").strip()
-        header = " at ".join(part for part in [title, company_name] if part)
-        lines.append(header or title)
-        description = (experience.get("description") or "").strip()
-        if description:
-            lines.append(f"- {description.rstrip('.')}.")
-        else:
-            lines.append("- Relevant experience available in the candidate profile.")
+        lines.append(title)
     else:
-        lines.append("- Additional experience details available upon request.")
+        lines.append("Relevant experience available upon request.")
 
-    lines.extend(["", "SKILLS"])
+    lines.append("SKILLS")
     if skills:
-        lines.append(", ".join(skills[:6]))
+        lines.append(", ".join(skills[:4]))
     else:
         lines.append("Skills available upon request.")
 
@@ -1927,8 +1917,11 @@ def _is_improved_draft_usable(
     if document_type == "resume" and action == "shorten":
         current_summary = _extract_resume_section_text(current_draft, "SUMMARY")
         improved_summary = _extract_resume_section_text(improved_draft, "SUMMARY")
-        if current_summary and improved_summary and len(improved_summary) >= len(current_summary):
-            return False
+        if current_summary and improved_summary:
+            if len(improved_summary) >= len(current_summary):
+                return False
+            if len(improved_summary) > int(len(current_summary) * 0.9):
+                return False
 
     minimum_length = 80 if action == "shorten" else max(120, int(len(current_draft.strip()) * 0.55))
     if len(normalized) < minimum_length:

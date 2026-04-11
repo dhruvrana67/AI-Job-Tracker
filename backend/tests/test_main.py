@@ -833,7 +833,7 @@ def test_save_draft_can_use_tracked_job_context():
     assert payload["document"]["tracked_job_id"] == job_id
     assert payload["document"]["job_title"] == "Backend Engineer"
     assert payload["document"]["additional_context"] == "Focus on API design"
-    assert payload["message"] == "Cover letter draft saved for Example Co."
+    assert payload["message"] == "Cover letter draft saved for Harbor Labs."
 
 
 def test_improve_resume_draft_uses_requested_action(monkeypatch):
