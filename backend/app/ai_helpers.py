@@ -1205,7 +1205,11 @@ def _build_alternate_local_rewritten_resume(
             )
             headline = " - ".join(part for part in [school, degree or field] if part)
             lines.append(headline or school)
-            detail_line = ", ".join(part for part in [field if degree else "", location, date_range] if part)
+            detail_line = ", ".join(
+                part
+                for part in [field if degree else "", location, date_range]
+                if part
+            )
             if detail_line:
                 lines.append(detail_line)
             description = (education.get("description") or "").strip()
@@ -1213,7 +1217,9 @@ def _build_alternate_local_rewritten_resume(
                 lines.append(description)
             lines.append("")
     else:
-        lines.append("Formal education details are available in the candidate profile.")
+        lines.append(
+            "Formal education details are available in the candidate profile."
+        )
         lines.append("")
 
     lines.append("EXPERIENCE")
@@ -1228,18 +1234,29 @@ def _build_alternate_local_rewritten_resume(
                 experience.get("end_date", "").strip(),
                 bool(experience.get("is_current")),
             )
-            lines.append(" - ".join(part for part in [title, company_name] if part) or title)
+            lines.append(
+                " - ".join(part for part in [title, company_name] if part) or title
+            )
             meta = " | ".join(part for part in [location, date_range] if part)
             if meta:
                 lines.append(meta)
             description = (experience.get("description") or "").strip()
             if description:
-                lines.append(f"- Supported project and team goals through {description.rstrip('.')}.")
+                lines.append(
+                    "- Supported project and team goals through "
+                    f"{description.rstrip('.')}."
+                )
             else:
-                lines.append("- Contributed dependable support across assigned work and shared team priorities.")
+                lines.append(
+                    "- Contributed dependable support across assigned work "
+                    "and shared team priorities."
+                )
             lines.append("")
     else:
-        lines.append("- Building relevant experience through coursework, projects, and hands-on practice.")
+        lines.append(
+            "- Building relevant experience through coursework, projects, "
+            "and hands-on practice."
+        )
         lines.append("")
 
     lines.append("SKILLS")
@@ -1328,10 +1345,16 @@ def _build_third_local_rewritten_resume(
             if description:
                 lines.append(f"- Produced reliable work connected to {description.rstrip('.')}.")
             else:
-                lines.append("- Supported priorities with consistency, organization, and follow-through.")
+                lines.append(
+                    "- Supported priorities with consistency, organization, "
+                    "and follow-through."
+                )
             lines.append("")
     else:
-        lines.append("- Developing relevant experience through projects, coursework, and applied learning.")
+        lines.append(
+            "- Developing relevant experience through projects, coursework, "
+            "and applied learning."
+        )
         lines.append("")
 
     lines.append("SKILLS")
@@ -1588,8 +1611,9 @@ def _build_third_local_rewritten_cover_letter(
 
     if bio:
         lines.append(
-            f"{bio.rstrip('.')} I am drawn to this opportunity because it would allow "
-            "me to apply that background in a role that values thoughtful work and steady improvement."
+            f"{bio.rstrip('.')} I am drawn to this opportunity because it "
+            "would allow me to apply that background in a role that values "
+            "thoughtful work and steady improvement."
         )
         lines.append("")
 
