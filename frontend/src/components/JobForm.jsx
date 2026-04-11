@@ -7,8 +7,10 @@ export default function JobForm({ onJobCreated }) {
     title: "",
     company: "",
     location: "",
-    stage: "",
+    stage: "Saved",
     activity_date: "",
+    response_status: "",
+    response_date: "",
   });
   const [error, setError] = useState("");
 
@@ -38,7 +40,15 @@ export default function JobForm({ onJobCreated }) {
       }
 
       onJobCreated(newJob);
-      setForm({ title: "", company: "", location: "", stage: "", activity_date: "" });
+      setForm({
+        title: "",
+        company: "",
+        location: "",
+        stage: "Saved",
+        activity_date: "",
+        response_status: "",
+        response_date: "",
+      });
     } catch (err) {
       console.error(err);
       setError("Error connecting to server");
@@ -52,7 +62,13 @@ export default function JobForm({ onJobCreated }) {
         <input name="title" placeholder="Job Title" value={form.title} onChange={handleChange} />
         <input name="company" placeholder="Company" value={form.company} onChange={handleChange} />
         <input name="location" placeholder="Location" value={form.location} onChange={handleChange} />
-        <input name="stage" placeholder="Stage (Applied, Interview...)" value={form.stage} onChange={handleChange} />
+        <select name="stage" value={form.stage} onChange={handleChange}>
+          <option value="Saved">Saved</option>
+          <option value="Applied">Applied</option>
+          <option value="Interviewing">Interviewing</option>
+          <option value="Offer">Offer</option>
+          <option value="Rejected">Rejected</option>
+        </select>
         <input name="activity_date" type="date" value={form.activity_date} onChange={handleChange} />
         <button type="submit">Add Job</button>
       </form>

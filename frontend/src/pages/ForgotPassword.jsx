@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import AuthShell from "../components/AuthShell";
+import AuthLogo from "../components/AuthLogo";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -33,7 +34,11 @@ export default function ForgotPassword() {
   };
 
   return (
-    <AuthShell title="Forgot Password" subtitle="Request a reset token for your account">
+    <AuthShell
+      title="Forgot Password"
+      subtitle="Request a reset token for your account"
+      headerContent={<AuthLogo />}
+    >
 
       <form onSubmit={handleSubmit} className="form-group">
         <input

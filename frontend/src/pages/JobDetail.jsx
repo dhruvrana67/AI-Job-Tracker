@@ -11,6 +11,7 @@ export default function JobDetail() {
   const [form, setForm] = useState({
     title: "", company: "", location: "", stage: "",
     activity_date: "", deadline: "", contact_notes: "",
+    response_status: "", response_date: "",
   });
   
   const [events, setEvents] = useState([]);
@@ -147,6 +148,30 @@ export default function JobDetail() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
               <div><label>Activity Date</label><input name="activity_date" type="date" value={form.activity_date || ""} onChange={handleChange} /></div>
               <div><label>Deadline</label><input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} /></div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div>
+                <label>Response Status</label>
+                <select
+                  name="response_status"
+                  value={form.response_status || ""}
+                  onChange={handleChange}
+                >
+                  <option value="">Not tracked</option>
+                  <option value="Awaiting Response">Awaiting Response</option>
+                  <option value="Responded">Responded</option>
+                  <option value="No Response">No Response</option>
+                </select>
+              </div>
+              <div>
+                <label>Response Date</label>
+                <input
+                  name="response_date"
+                  type="date"
+                  value={form.response_date || ""}
+                  onChange={handleChange}
+                />
+              </div>
             </div>
             <button type="submit" className="btn-primary" style={{ width: "100%", marginTop: "15px" }}>Save Details</button>
           </form>

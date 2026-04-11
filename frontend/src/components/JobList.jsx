@@ -9,6 +9,7 @@ export default function JobList({
   query = "",
   jobsOverride = null,
   onJobsLoaded,
+  onJobUpdated,
 }) {
   const [jobs, setJobs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -90,7 +91,7 @@ export default function JobList({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
       {visibleJobs.map((job) => (
-        <JobCard key={job.id} job={job} />
+        <JobCard key={job.id} job={job} onJobUpdated={onJobUpdated} />
       ))}
     </div>
   );

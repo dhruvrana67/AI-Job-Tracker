@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthShell from "../components/AuthShell";
+import AuthLogo from "../components/AuthLogo";
 
 const API_BASE = "http://127.0.0.1:8000"; 
 
@@ -49,7 +50,11 @@ export default function Register() {
   };
 
   return (
-    <AuthShell title="Register" subtitle="Join us to start tracking your applications">
+    <AuthShell
+      title="Register"
+      subtitle="Join us to start tracking your applications"
+      headerContent={<AuthLogo />}
+    >
         <form onSubmit={handleSubmit} className="form-group">
           <input
             type="email"
