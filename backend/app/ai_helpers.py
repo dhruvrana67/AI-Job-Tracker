@@ -1203,7 +1203,9 @@ def _build_alternate_local_rewritten_resume(
                 education.get("end_date", "").strip(),
                 bool(education.get("is_current")),
             )
-            headline = " - ".join(part for part in [school, degree or field] if part)
+            headline = " - ".join(
+                part for part in [school, degree or field] if part
+            )
             lines.append(headline or school)
             detail_line = ", ".join(
                 part
@@ -1235,7 +1237,8 @@ def _build_alternate_local_rewritten_resume(
                 bool(experience.get("is_current")),
             )
             lines.append(
-                " - ".join(part for part in [title, company_name] if part) or title
+                " - ".join(part for part in [title, company_name] if part)
+                or title
             )
             meta = " | ".join(part for part in [location, date_range] if part)
             if meta:
@@ -1329,7 +1332,10 @@ def _build_third_local_rewritten_resume(
         for experience in experiences:
             title = experience.get("title", "").strip() or "Experience"
             company_name = experience.get("company", "").strip()
-            lines.append(" at ".join(part for part in [title, company_name] if part) or title)
+            lines.append(
+                " at ".join(part for part in [title, company_name] if part)
+                or title
+            )
             meta_parts = [
                 experience.get("location", "").strip(),
                 _format_date_range(
