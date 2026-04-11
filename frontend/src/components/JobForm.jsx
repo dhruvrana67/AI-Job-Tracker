@@ -2,13 +2,13 @@ import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 
 export default function JobForm({ onJobCreated }) {
-  const { token, logout } = useAuth(); // Added logout to help with the token issue
+  const { token } = useAuth(); // FIXED: Removed unused 'logout'
   const [form, setForm] = useState({
     title: "",
     company: "",
     location: "",
     stage: "", 
-    activity_date: "", // FIXED: Set to empty string for mm/dd/yyyy placeholder
+    activity_date: "", // Keeps the mm/dd/yyyy placeholder
   });
   const [error, setError] = useState("");
 
@@ -36,12 +36,6 @@ export default function JobForm({ onJobCreated }) {
       });
 
       const data = await res.json();
-
-      if (res.status === 401) {
-        // If the token is invalid, it's best to clear it and send user to login
-        setError("Session expired. Please log out and log back in.");
-        return;
-      }
 
       if (!res.ok) {
         setError(data.detail || "Failed to add job");
