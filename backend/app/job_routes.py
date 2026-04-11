@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import config
 from app.auth_utils import get_current_user
-from app.schemas import Job, JobPosting
+from app.schemas import DashboardMetricsResponse, Job, JobPosting
 
 router = APIRouter()
 
@@ -24,6 +24,7 @@ POSTINGS_CACHE_TTL_SECONDS = 60 * 30
 
 postings_cache: List[JobPosting] = []
 postings_cache_loaded_at: Optional[datetime] = None
+RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
 
 
 def _as_text(value) -> str:
@@ -79,6 +80,82 @@ def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
         source=source,
         source_label=source_label,
     )
+
+
+def _normalize_response_tracking(data: dict) -> dict:
+    normalized = dict(data)
+    stage = (normalized.get("stage") or "").strip()
+    response_status = (normalized.get("response_status") or "").strip()
+    response_date = (normalized.get("response_date") or "").strip()
+
+    if stage in RESPONSE_RECEIVED_STAGES:
+        if not response_status:
+            normalized["response_status"] = "Responded"
+    elif stage == "Applied":
+        if not response_status:
+            normalized["response_status"] = "Awaiting Response"
+    else:
+        if not response_status:
+            normalized["response_status"] = ""
+        if not response_date:
+            normalized["response_date"] = ""
+
+    return normalized
+
+
+def _build_dashboard_metrics(jobs: List[dict]) -> dict:
+    counts = {
+        "total": len(jobs),
+        "saved": 0,
+        "applied": 0,
+        "interviewing": 0,
+        "offers": 0,
+        "rejected": 0,
+    }
+
+    for job in jobs:
+        stage = (job.get("stage") or "").strip()
+        if stage == "Saved":
+            counts["saved"] += 1
+        elif stage == "Applied":
+            counts["applied"] += 1
+        elif stage == "Interviewing":
+            counts["interviewing"] += 1
+        elif stage == "Offer":
+            counts["offers"] += 1
+        elif stage == "Rejected":
+            counts["rejected"] += 1
+
+    active_pipeline = [
+        job for job in jobs if (job.get("stage") or "").strip() != "Saved"
+    ]
+    responded_jobs = [
+        job
+        for job in active_pipeline
+        if (job.get("response_status") or "").strip() == "Responded"
+        or (job.get("stage") or "").strip() in RESPONSE_RECEIVED_STAGES
+    ]
+    awaiting_response = [
+        job
+        for job in active_pipeline
+        if job not in responded_jobs
+    ]
+
+    response_rate = (
+        round((len(responded_jobs) / len(active_pipeline)) * 100)
+        if active_pipeline
+        else 0
+    )
+
+    return {
+        "stage_counts": counts,
+        "response_tracking": {
+            "active_pipeline": len(active_pipeline),
+            "responded": len(responded_jobs),
+            "awaiting_response": len(awaiting_response),
+            "response_rate": response_rate,
+        },
+    }
 
 
 def _fetch_source(url: str, source: str) -> List[JobPosting]:
@@ -167,6 +244,14 @@ def get_jobs(
         .execute()
     )
     jobs = result.data or []
+    jobs = sorted(
+        jobs,
+        key=lambda job: (
+            job.get("activity_date") or "",
+            job.get("id") or 0,
+        ),
+        reverse=True,
+    )
 
     if q and q.strip():
         needle = q.strip().lower()
@@ -187,6 +272,7 @@ def get_jobs(
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = job.model_dump(exclude={"id"})
     data["user_email"] = current_user
+    data = _normalize_response_tracking(data)
 
     result = config.supabase.table("jobs").insert(data).execute()
 
@@ -239,6 +325,7 @@ def update_job(
 
     data = updated.model_dump(exclude={"id"})
     data["user_email"] = current_user
+    data = _normalize_response_tracking(data)
 
     update_result = (
         config.supabase.table("jobs")
@@ -263,6 +350,18 @@ def update_job(
         "message": "Job updated successfully",
         "job": update_result.data[0],
     }
+
+
+@router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
+def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
+    result = (
+        config.supabase.table("jobs")
+        .select("stage, response_status, response_date")
+        .eq("user_email", current_user)
+        .execute()
+    )
+    jobs = result.data or []
+    return _build_dashboard_metrics(jobs)
 
 
 @router.get("/jobs/{job_id}/events")

@@ -35,6 +35,18 @@ export default function Dashboard() {
   const [jobsSnapshot, setJobsSnapshot] = useState([]);
   const [profileName, setProfileName] = useState("");
   const [activeMetric, setActiveMetric] = useState("all");
+  const [metrics, setMetrics] = useState({
+    total: 0,
+    saved: 0,
+    applied: 0,
+    interviewing: 0,
+    offers: 0,
+    rejected: 0,
+    responseRate: 0,
+    responded: 0,
+    awaitingResponse: 0,
+    activePipeline: 0,
+  });
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -58,22 +70,40 @@ export default function Dashboard() {
 
     let ignore = false;
 
-    async function loadProfileName() {
+    async function loadDashboardData() {
       try {
-        const response = await fetch("http://127.0.0.1:8000/profile", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const [profileResponse, metricsResponse] = await Promise.all([
+          fetch("http://127.0.0.1:8000/profile", {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch("http://127.0.0.1:8000/dashboard/metrics", {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
 
-        if (!response.ok) {
-          if (!ignore) {
+        if (!ignore) {
+          if (profileResponse.ok) {
+            const profileData = await profileResponse.json();
+            setProfileName((profileData.name || "").trim());
+          } else {
             setProfileName("");
           }
-          return;
-        }
 
-        const data = await response.json();
-        if (!ignore) {
-          setProfileName((data.name || "").trim());
+          if (metricsResponse.ok) {
+            const metricsData = await metricsResponse.json();
+            setMetrics({
+              total: metricsData.stage_counts?.total || 0,
+              saved: metricsData.stage_counts?.saved || 0,
+              applied: metricsData.stage_counts?.applied || 0,
+              interviewing: metricsData.stage_counts?.interviewing || 0,
+              offers: metricsData.stage_counts?.offers || 0,
+              rejected: metricsData.stage_counts?.rejected || 0,
+              responseRate: metricsData.response_tracking?.response_rate || 0,
+              responded: metricsData.response_tracking?.responded || 0,
+              awaitingResponse: metricsData.response_tracking?.awaiting_response || 0,
+              activePipeline: metricsData.response_tracking?.active_pipeline || 0,
+            });
+          }
         }
       } catch {
         if (!ignore) {
@@ -82,25 +112,12 @@ export default function Dashboard() {
       }
     }
 
-    loadProfileName();
+    loadDashboardData();
 
     return () => {
       ignore = true;
     };
   }, [token, refresh]);
-
-  const metrics = useMemo(() => {
-    const total = jobsSnapshot.length;
-    const saved = jobsSnapshot.filter((job) => job.stage === "Saved").length;
-    const applied = jobsSnapshot.filter((job) => job.stage === "Applied").length;
-    const interviewing = jobsSnapshot.filter((job) => job.stage === "Interviewing").length;
-    const offers = jobsSnapshot.filter((job) => job.stage === "Offer").length;
-    const rejected = jobsSnapshot.filter((job) => job.stage === "Rejected").length;
-
-    const responseRate = total > 0 ? Math.round(((interviewing + offers) / total) * 100) : 0;
-
-    return { total, saved, applied, interviewing, offers, rejected, responseRate };
-  }, [jobsSnapshot]);
 
   const filteredJobs = useMemo(() => {
     if (activeMetric === "all") {
@@ -108,7 +125,11 @@ export default function Dashboard() {
     }
     if (activeMetric === "responseRate") {
       return jobsSnapshot.filter(
-        (job) => job.stage === "Interviewing" || job.stage === "Offer"
+        (job) =>
+          job.response_status === "Responded"
+          || job.stage === "Interviewing"
+          || job.stage === "Offer"
+          || job.stage === "Rejected"
       );
     }
     return jobsSnapshot.filter((job) => job.stage === activeMetric);
@@ -174,7 +195,7 @@ export default function Dashboard() {
           <MetricCard
             label="Response Rate"
             value={`${metrics.responseRate}%`}
-            hint="Interviewing or offer"
+            hint={`${metrics.responded}/${metrics.activePipeline} responded`}
             active={activeMetric === "responseRate"}
             onClick={() => setActiveMetric("responseRate")}
           />
@@ -218,6 +239,7 @@ export default function Dashboard() {
           query={searchQuery}
           jobsOverride={filteredJobs}
           onJobsLoaded={handleJobsLoaded}
+          onJobUpdated={() => setRefresh((prev) => !prev)}
         />
       </div>
     </PageShell>

@@ -16,6 +16,8 @@ class FakeQuery:
         self._op = None
         self._data = None
         self._filters = {}
+        self._order_by = None
+        self._order_desc = False
 
     def select(self, *args, **kwargs):
         self._op = "select"
@@ -47,10 +49,21 @@ class FakeQuery:
     def limit(self, n):
         return self
 
+    def order(self, col, desc=False):
+        self._order_by = col
+        self._order_desc = desc
+        return self
+
     def _matching(self):
         rows = list(self._store.values())
         for col, val in self._filters.items():
             rows = [r for r in rows if r.get(col) == val]
+        if self._order_by is not None:
+            rows = sorted(
+                rows,
+                key=lambda row: row.get(self._order_by),
+                reverse=self._order_desc,
+            )
         return rows
 
     def execute(self):

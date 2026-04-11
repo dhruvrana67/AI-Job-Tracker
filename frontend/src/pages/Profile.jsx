@@ -95,6 +95,12 @@ function normalizeCareerPreferences(preferences = {}) {
 }
 
 function parseListInput(value) {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => String(item).trim())
+      .filter(Boolean);
+  }
+
   return value
     .split(",")
     .map((item) => item.trim())
@@ -288,7 +294,6 @@ export default function Profile() {
   const hasLoadedProfile = useRef(false);
   const profileRef = useRef(EMPTY_PROFILE);
   const persistProfileRef = useRef(null);
-
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
@@ -901,7 +906,16 @@ export default function Profile() {
             className={basicsFieldErrors.linkedin ? "input-error" : ""}
           />
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", gap: "12px", flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginTop: "8px",
+              gap: "12px",
+              flexWrap: "wrap",
+            }}
+          >
             {renderSectionStatus(SECTION_KEYS.BASICS)}
           </div>
         </div>

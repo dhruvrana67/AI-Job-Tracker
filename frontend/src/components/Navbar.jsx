@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import jobTrackerNavbarLogo from "../assets/jobtracker-navbar-logo.png";
 
 export default function Navbar() {
   const { logout, token } = useAuth();
@@ -21,7 +22,9 @@ export default function Navbar() {
   return (
     <nav className="navbar">
       <div className="navbar-links">
-        <Link to="/" className="navbar-brand">JobTracker</Link>
+        <Link to="/" className="navbar-brand" aria-label="JobTracker home">
+          <img src={jobTrackerNavbarLogo} alt="JobTracker" className="navbar-logo" />
+        </Link>
         <Link to="/">Dashboard</Link>
         <Link to="/browse">Browse Jobs</Link>
         <Link to="/profile">Profile</Link>

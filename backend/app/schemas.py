@@ -13,6 +13,13 @@ class Job(BaseModel):
     activity_date: str
     deadline: Optional[str] = None
     contact_notes: Optional[str] = None
+    response_status: Optional[str] = ""
+    response_date: Optional[str] = ""
+
+
+class DashboardMetricsResponse(BaseModel):
+    stage_counts: dict
+    response_tracking: dict
 
 
 class JobPosting(BaseModel):

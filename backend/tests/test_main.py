@@ -1,6 +1,8 @@
 import httpx
 from fastapi.testclient import TestClient
 from main import app
+from app import ai_helpers, config
+from app.schemas import ResumeDraftRequest
 
 client = TestClient(app)
 
@@ -75,6 +77,125 @@ def test_user_can_only_see_own_jobs():
     headers2 = {"Authorization": f"Bearer {token2}"}
     jobs = client.get("/jobs", headers=headers2).json()
     assert all(job["user_email"] != "user1@test.com" for job in jobs)
+
+
+def test_job_response_tracking_defaults_and_stage_update():
+    client.post("/register", json={"email": "response@test.com", "password": "Password1"})
+    token = client.post(
+        "/login",
+        json={"email": "response@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_response = client.post(
+        "/jobs",
+        json={
+            "title": "Backend Engineer",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Applied",
+            "activity_date": "2026-04-10",
+        },
+        headers=headers,
+    )
+    assert create_response.status_code == 200
+    job = create_response.json()["job"]
+    assert job["response_status"] == "Awaiting Response"
+    assert job["response_date"] == ""
+
+    update_response = client.put(
+        f"/jobs/{job['id']}",
+        json={
+            "title": "Backend Engineer",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Interviewing",
+            "activity_date": "2026-04-10",
+            "response_status": "",
+            "response_date": "",
+        },
+        headers=headers,
+    )
+    assert update_response.status_code == 200
+    updated_job = update_response.json()["job"]
+    assert updated_job["response_status"] == "Responded"
+    assert updated_job["response_date"] == ""
+
+
+def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
+    client.post("/register", json={"email": "metrics@test.com", "password": "Password1"})
+    token = client.post(
+        "/login",
+        json={"email": "metrics@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    jobs = [
+        {
+            "title": "Saved Role",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Saved",
+            "activity_date": "2026-04-10",
+            "response_status": "",
+            "response_date": "",
+        },
+        {
+            "title": "Applied Role",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Applied",
+            "activity_date": "2026-04-10",
+            "response_status": "Awaiting Response",
+            "response_date": "",
+        },
+        {
+            "title": "Interview Role",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Interviewing",
+            "activity_date": "2026-04-10",
+            "response_status": "Responded",
+            "response_date": "2026-04-11",
+        },
+        {
+            "title": "Offer Role",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Offer",
+            "activity_date": "2026-04-10",
+            "response_status": "Responded",
+            "response_date": "2026-04-12",
+        },
+    ]
+
+    for job in jobs:
+        response = client.post("/jobs", json=job, headers=headers)
+        assert response.status_code == 200
+
+    metrics_response = client.get("/dashboard/metrics", headers=headers)
+    assert metrics_response.status_code == 200
+    payload = metrics_response.json()
+    assert payload["stage_counts"] == {
+        "total": 4,
+        "saved": 1,
+        "applied": 1,
+        "interviewing": 1,
+        "offers": 1,
+        "rejected": 0,
+    }
+    assert payload["response_tracking"] == {
+        "active_pipeline": 3,
+        "responded": 2,
+        "awaiting_response": 1,
+        "response_rate": 67,
+    }
 
 
 def test_profile_experiences_round_trip():
@@ -595,6 +716,7 @@ def test_cover_letter_draft_uses_manual_job_context(monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert "Dear Hiring Team at Acme" in payload["cover_letter_draft"]
+    assert payload["cover_letter_draft"].endswith("Sincerely,\nCover User.")
     assert payload["based_on_job"]["company"] == "Acme"
     assert "Frontend Engineer Intern" in captured["prompt"]
 
@@ -675,7 +797,7 @@ def test_save_draft_uses_manual_job_context():
     assert payload["document"]["content"] == "Resume draft text"
     assert payload["document"]["job_title"] == "Frontend Engineer Intern"
     assert payload["document"]["company"] == "Acme"
-    assert payload["message"] == "Resume draft saved for Frontend Engineer Intern."
+    assert payload["message"] == "Resume draft saved for Acme."
 
 
 def test_save_draft_can_use_tracked_job_context():
@@ -711,7 +833,7 @@ def test_save_draft_can_use_tracked_job_context():
     assert payload["document"]["tracked_job_id"] == job_id
     assert payload["document"]["job_title"] == "Backend Engineer"
     assert payload["document"]["additional_context"] == "Focus on API design"
-    assert payload["message"] == "Cover letter draft saved for Backend Engineer."
+    assert payload["message"] == "Cover letter draft saved for Harbor Labs."
 
 
 def test_improve_resume_draft_uses_requested_action(monkeypatch):
@@ -760,6 +882,44 @@ def test_improve_resume_draft_uses_requested_action(monkeypatch):
     assert "Improved draft content with stronger language." in payload["improved_draft"]
     assert payload["action"] == "professional"
     assert "Requested action:\nprofessional" in captured["prompt"]
+
+
+def test_tracked_job_context_strips_links_from_additional_context():
+    email = "context-clean@test.com"
+    current_user = email
+    config.supabase.table("jobs").insert(
+        {
+            "title": "USA Engineering Internships",
+            "company": "Shopify",
+            "location": "Remote in USA",
+            "user_email": email,
+            "stage": "Saved",
+            "activity_date": "2026-04-10",
+            "contact_notes": (
+                "[Internships] External apply: "
+                "https://www.shopify.com/careers/usa-engineering-internships"
+            ),
+        }
+    ).execute()
+    job = (
+        config.supabase.table("jobs")
+        .select("*")
+        .eq("user_email", email)
+        .eq("company", "Shopify")
+        .order("id", desc=True)
+        .limit(1)
+        .execute()
+        .data[0]
+    )
+
+    context = ai_helpers._get_job_context(
+        ResumeDraftRequest(tracked_job_id=job["id"]),
+        current_user,
+    )
+
+    assert "http" not in context["additional_context"]
+    assert "Internships" not in context["additional_context"]
+    assert context["additional_context"] == "External apply"
 
 
 def test_improve_draft_falls_back_when_model_output_is_too_short(monkeypatch):
@@ -867,6 +1027,101 @@ def test_resume_expand_falls_back_when_model_barely_changes_text(monkeypatch):
     assert "Technical: React, Python, TensorFlow" in payload["improved_draft"]
 
 
+def test_resume_shorten_falls_back_when_summary_is_not_shorter(monkeypatch):
+    from app import ai_routes
+
+    client.post(
+        "/register",
+        json={"email": "resume-shorten@test.com", "password": "Password1"},
+    )
+    token = client.post(
+        "/login",
+        json={"email": "resume-shorten@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/profile",
+        json={
+            "name": "Resume Shorten User",
+            "bio": (
+                "Computer science student with internship, project, and "
+                "collaborative software experience"
+            ),
+            "skills": ["React", "Python", "TensorFlow"],
+            "experiences": [
+                {
+                    "title": "Software Intern",
+                    "company": "Northwind",
+                    "description": "Built internal features and supported engineering updates",
+                }
+            ],
+            "educations": [
+                {
+                    "school": "NJIT",
+                    "degree": "Bachelor of Science",
+                    "field_of_study": "Computer Science",
+                }
+            ],
+        },
+        headers=headers,
+    )
+
+    current_draft = (
+        "Resume Shorten User\n"
+        "PROFESSIONAL SUMMARY\n"
+        "Computer science student with internship, project, and collaborative "
+        "software experience. Prepared to contribute in Software Engineer "
+        "opportunities at Acme with a professional, dependable approach to "
+        "execution. Brings strengths in React, Python, TensorFlow.\n"
+        "EDUCATION\n"
+        "NJIT\n"
+        "EXPERIENCE\n"
+        "Software Intern\n"
+        "SKILLS\n"
+        "React, Python, TensorFlow"
+    )
+
+    monkeypatch.setattr(
+        ai_routes,
+        "_generate_text_with_gemini",
+        lambda _prompt: (
+            "Resume Shorten User\n"
+            "PROFESSIONAL SUMMARY\n"
+            "Computer science student with internship, project, and collaborative "
+            "software experience. Prepared to contribute in Software Engineer "
+            "opportunities at Acme with a professional, dependable approach to "
+            "execution. Brings strengths in React, Python.\n"
+            "EDUCATION\n"
+            "NJIT\n"
+            "EXPERIENCE\n"
+            "Software Intern\n"
+            "SKILLS\n"
+            "React, Python"
+        ),
+    )
+
+    response = client.post(
+        "/documents/improve-draft",
+        json={
+            "document_type": "resume",
+            "current_draft": current_draft,
+            "action": "shorten",
+            "job_title": "Software Engineer",
+            "company": "Acme",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["improved_draft"]) < len(current_draft)
+    assert (
+        "Prepared to contribute in Software Engineer opportunities at Acme."
+        in payload["improved_draft"]
+    )
+
+
 def test_cover_letter_expand_falls_back_when_model_barely_changes_text(monkeypatch):
     from app import ai_routes
 
@@ -970,6 +1225,76 @@ def test_cover_letter_professional_fallback_changes_text(monkeypatch):
     assert "I am pleased to submit my application" in payload["improved_draft"]
 
 
+def test_cover_letter_expand_fallback_grows_already_long_draft(monkeypatch):
+    from app import ai_routes
+
+    client.post(
+        "/register",
+        json={"email": "cover-expand-long@test.com", "password": "Password1"},
+    )
+    token = client.post(
+        "/login",
+        json={"email": "cover-expand-long@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/profile",
+        json={
+            "name": "Long Expand User",
+            "bio": "Computer science student with internship and project experience.",
+            "skills": ["React", "Python", "TensorFlow"],
+            "experiences": [
+                {
+                    "title": "Software Intern",
+                    "company": "Northwind",
+                    "description": (
+                        "supported engineering work, documented updates, and "
+                        "collaborated with teammates on product improvements"
+                    ),
+                }
+            ],
+        },
+        headers=headers,
+    )
+
+    current_draft = (
+        "Dear Hiring Team at Acme,\n\n"
+        "I am excited to apply for the Software Engineer role at Acme because "
+        "it aligns with my background and long-term goals.\n\n"
+        "Through my internship and project work, I have built experience in "
+        "problem-solving, collaboration, and delivering dependable technical "
+        "work in team environments.\n\n"
+        "My academic background and technical skills have prepared me to keep "
+        "learning quickly and contribute thoughtfully in a professional "
+        "environment.\n\n"
+        "Thank you for your time and consideration.\n\n"
+        "Sincerely,\n"
+        "Long Expand User"
+    )
+
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", lambda _prompt: current_draft)
+
+    response = client.post(
+        "/documents/improve-draft",
+        json={
+            "document_type": "cover_letter",
+            "current_draft": current_draft,
+            "action": "expand",
+            "job_title": "Software Engineer",
+            "company": "Acme",
+            "requirements": "building reliable software and collaborating across teams",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["improved_draft"]) > len(current_draft)
+    assert "This opportunity stands out to me" in payload["improved_draft"]
+    assert payload["improved_draft"].count("\n\n") > current_draft.count("\n\n")
+
+
 def test_cover_letter_shorten_fallback_shortens_text(monkeypatch):
     from app import ai_routes
 
@@ -1022,6 +1347,215 @@ def test_cover_letter_shorten_fallback_shortens_text(monkeypatch):
     payload = response.json()
     assert len(payload["improved_draft"]) < len(current_draft)
     assert "I am applying for the Software Engineer position." in payload["improved_draft"]
+
+
+def test_rewrite_improve_falls_back_when_model_barely_changes_text(monkeypatch):
+    from app import ai_routes
+
+    client.post(
+        "/register",
+        json={"email": "improve-rewrite@test.com", "password": "Password1"},
+    )
+    token = client.post(
+        "/login",
+        json={"email": "improve-rewrite@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/profile",
+        json={
+            "name": "Rewrite User",
+            "bio": "Computer science student with software project experience.",
+            "skills": ["React", "Python"],
+            "experiences": [
+                {
+                    "title": "Software Intern",
+                    "company": "Northwind",
+                    "description": "built features and documented updates",
+                }
+            ],
+        },
+        headers=headers,
+    )
+
+    current_draft = (
+        "Dear Hiring Team at Acme,\n\n"
+        "I am interested in the Software Engineer role at Acme.\n\n"
+        "My background has helped me build useful technical and collaborative "
+        "skills.\n\n"
+        "Thank you for your time.\n\n"
+        "Sincerely,\n"
+        "Rewrite User"
+    )
+
+    monkeypatch.setattr(
+        ai_routes,
+        "_generate_text_with_gemini",
+        lambda _prompt: (
+            "Dear Hiring Team at Acme,\n\n"
+            "I am very interested in the Software Engineer role at Acme.\n\n"
+            "My background has helped me build useful technical and collaborative "
+            "skills.\n\n"
+            "Thank you for your time.\n\n"
+            "Sincerely,\n"
+            "Rewrite User"
+        ),
+    )
+
+    response = client.post(
+        "/documents/improve-draft",
+        json={
+            "document_type": "cover_letter",
+            "current_draft": current_draft,
+            "action": "rewrite",
+            "job_title": "Software Engineer",
+            "company": "Acme",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["improved_draft"] != current_draft
+    assert "I am writing to apply for the Software Engineer role at Acme." in payload[
+        "improved_draft"
+    ]
+
+
+def test_rewrite_improve_second_attempt_changes_when_first_fallback_is_reused(monkeypatch):
+    from app import ai_routes
+
+    client.post(
+        "/register",
+        json={"email": "repeat-rewrite@test.com", "password": "Password1"},
+    )
+    token = client.post(
+        "/login",
+        json={"email": "repeat-rewrite@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/profile",
+        json={
+            "name": "Repeat Rewrite User",
+            "bio": "Computer science student with software project experience.",
+            "skills": ["React", "Python"],
+            "experiences": [
+                {
+                    "title": "Software Intern",
+                    "company": "Northwind",
+                    "description": "built features and documented updates",
+                }
+            ],
+        },
+        headers=headers,
+    )
+
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", lambda _prompt: "tiny change")
+
+    first_response = client.post(
+        "/documents/improve-draft",
+        json={
+            "document_type": "cover_letter",
+            "current_draft": (
+                "Dear Hiring Team at Acme,\n\n"
+                "I am interested in the Software Engineer role at Acme.\n\n"
+                "My background has helped me build useful technical and collaborative skills.\n\n"
+                "Thank you for your time.\n\n"
+                "Sincerely,\n"
+                "Repeat Rewrite User"
+            ),
+            "action": "rewrite",
+            "job_title": "Software Engineer",
+            "company": "Acme",
+        },
+        headers=headers,
+    )
+
+    assert first_response.status_code == 200
+    first_draft = first_response.json()["improved_draft"]
+
+    second_response = client.post(
+        "/documents/improve-draft",
+        json={
+            "document_type": "cover_letter",
+            "current_draft": first_draft,
+            "action": "rewrite",
+            "job_title": "Software Engineer",
+            "company": "Acme",
+        },
+        headers=headers,
+    )
+
+    assert second_response.status_code == 200
+    second_draft = second_response.json()["improved_draft"]
+    assert second_draft != first_draft
+    assert "I am eager to be considered for the Software Engineer role at Acme." in second_draft
+
+
+def test_rewrite_improve_multiple_attempts_keep_changing_fallback_text(monkeypatch):
+    from app import ai_routes
+
+    client.post(
+        "/register",
+        json={"email": "repeat-many-rewrite@test.com", "password": "Password1"},
+    )
+    token = client.post(
+        "/login",
+        json={"email": "repeat-many-rewrite@test.com", "password": "Password1"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    client.post(
+        "/profile",
+        json={
+            "name": "Repeat Many User",
+            "bio": "Computer science student with software project experience.",
+            "skills": ["React", "Python"],
+            "experiences": [
+                {
+                    "title": "Software Intern",
+                    "company": "Northwind",
+                    "description": "built features and documented updates",
+                }
+            ],
+        },
+        headers=headers,
+    )
+
+    monkeypatch.setattr(ai_routes, "_generate_text_with_gemini", lambda _prompt: "tiny change")
+
+    drafts = [
+        (
+            "Dear Hiring Team at Acme,\n\n"
+            "I am interested in the Software Engineer role at Acme.\n\n"
+            "My background has helped me build useful technical and collaborative skills.\n\n"
+            "Thank you for your time.\n\n"
+            "Sincerely,\n"
+            "Repeat Many User"
+        )
+    ]
+
+    for _ in range(4):
+        response = client.post(
+            "/documents/improve-draft",
+            json={
+                "document_type": "cover_letter",
+                "current_draft": drafts[-1],
+                "action": "rewrite",
+                "job_title": "Software Engineer",
+                "company": "Acme",
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        drafts.append(response.json()["improved_draft"])
+
+    for index in range(1, len(drafts)):
+        assert drafts[index] != drafts[index - 1]
 
 
 def test_professional_improve_falls_back_when_model_barely_changes_text(monkeypatch):

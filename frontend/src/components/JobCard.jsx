@@ -2,10 +2,31 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
-export default function JobCard({ job }) {
+export default function JobCard({ job, onJobUpdated }) {
   const { token } = useAuth();
   const navigate = useNavigate();
   const [currentStage, setCurrentStage] = useState(job.stage || "Saved");
+
+  const formatDisplayDate = (value) => {
+    if (!value) {
+      return "";
+    }
+
+    const directMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (directMatch) {
+      return `${directMatch[2]}-${directMatch[3]}-${directMatch[1]}`;
+    }
+
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+      return value;
+    }
+
+    const month = String(parsed.getMonth() + 1).padStart(2, "0");
+    const day = String(parsed.getDate()).padStart(2, "0");
+    const year = parsed.getFullYear();
+    return `${month}-${day}-${year}`;
+  };
 
   const handleStageChange = async (e) => {
     e.stopPropagation();
@@ -22,6 +43,9 @@ export default function JobCard({ job }) {
         },
         body: JSON.stringify({ ...job, stage: newStage }),
       });
+      if (onJobUpdated) {
+        onJobUpdated();
+      }
     } catch (err) {
       setCurrentStage(job.stage);
       console.error("Error updating stage:", err);
@@ -42,16 +66,53 @@ export default function JobCard({ job }) {
             </p>
           </div>
           <span className="job-card-date">
-            Updated {job.activity_date}
+            Updated {formatDisplayDate(job.activity_date)}
           </span>
         </div>
 
         <div className="job-card-meta">
           <span className="job-card-badge">{currentStage}</span>
-          {job.deadline ? (
-            <span className="job-card-meta-item">Deadline: {job.deadline}</span>
-          ) : null}
         </div>
+
+        {(
+          job.activity_date
+          || job.deadline
+          || job.response_status
+          || job.response_date
+        ) ? (
+          <div className="job-card-preview">
+            {job.activity_date ? (
+              <div className="job-card-preview-item">
+                <span className="job-card-preview-label">Activity Date</span>
+                <span className="job-card-preview-value">
+                  {formatDisplayDate(job.activity_date)}
+                </span>
+              </div>
+            ) : null}
+            {job.deadline ? (
+              <div className="job-card-preview-item">
+                <span className="job-card-preview-label">Deadline</span>
+                <span className="job-card-preview-value">
+                  {formatDisplayDate(job.deadline)}
+                </span>
+              </div>
+            ) : null}
+            {job.response_status ? (
+              <div className="job-card-preview-item">
+                <span className="job-card-preview-label">Response Status</span>
+                <span className="job-card-preview-value">{job.response_status}</span>
+              </div>
+            ) : null}
+            {job.response_date ? (
+              <div className="job-card-preview-item">
+                <span className="job-card-preview-label">Response Date</span>
+                <span className="job-card-preview-value">
+                  {formatDisplayDate(job.response_date)}
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {job.contact_notes ? (
           <p className="job-card-notes">

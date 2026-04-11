@@ -2,13 +2,15 @@ import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 
 export default function JobForm({ onJobCreated }) {
-  const { token } = useAuth(); // FIXED: Removed unused 'logout'
+  const { token } = useAuth();
   const [form, setForm] = useState({
     title: "",
     company: "",
     location: "",
-    stage: "", 
-    activity_date: "", // Keeps the mm/dd/yyyy placeholder
+    stage: "Saved",
+    activity_date: "",
+    response_status: "",
+    response_date: "",
   });
   const [error, setError] = useState("");
 
@@ -47,10 +49,13 @@ export default function JobForm({ onJobCreated }) {
         title: "",
         company: "",
         location: "",
-        stage: "",
+        stage: "Saved",
         activity_date: "",
+        response_status: "",
+        response_date: "",
       });
-    } catch {
+    } catch (err) {
+      console.error(err);
       setError("Error connecting to server. Is the backend running?");
     }
   };
@@ -69,69 +74,77 @@ export default function JobForm({ onJobCreated }) {
   return (
     <div className="card" style={{ marginBottom: "24px" }}>
       <h2 style={{ marginBottom: "16px", textAlign: "center" }}>Add a Job</h2>
-      <form 
-        onSubmit={handleSubmit} 
-        style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}
+      <form
+        onSubmit={handleSubmit}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: "10px",
+        }}
       >
-        <input 
-          name="title" 
-          placeholder="Job Title" 
-          value={form.title} 
-          onChange={handleChange} 
+        <input
+          name="title"
+          placeholder="Job Title"
+          value={form.title}
+          onChange={handleChange}
           style={inputStyle}
-          required 
+          required
         />
-        <input 
-          name="company" 
-          placeholder="Company" 
-          value={form.company} 
-          onChange={handleChange} 
+        <input
+          name="company"
+          placeholder="Company"
+          value={form.company}
+          onChange={handleChange}
           style={inputStyle}
-          required 
+          required
         />
-        <input 
-          name="location" 
-          placeholder="Location" 
-          value={form.location} 
-          onChange={handleChange} 
+        <input
+          name="location"
+          placeholder="Location"
+          value={form.location}
+          onChange={handleChange}
           style={inputStyle}
         />
-        
-        <select 
-          name="stage" 
-          value={form.stage} 
+
+        <select
+          name="stage"
+          value={form.stage}
           onChange={handleChange}
           required
-          style={{ 
+          style={{
             ...inputStyle,
             color: form.stage === "" ? "rgba(255, 255, 255, 0.5)" : "#ffffff",
-            cursor: "pointer"
+            cursor: "pointer",
           }}
         >
-          <option value="" disabled hidden>Select Stage (Applied, Interview...)</option>
+          <option value="" disabled hidden>
+            Select Stage (Applied, Interview...)
+          </option>
           <option value="Saved">Saved</option>
           <option value="Applied">Applied</option>
           <option value="Interviewing">Interviewing</option>
           <option value="Offer">Offer</option>
           <option value="Rejected">Rejected</option>
         </select>
-
-        <input 
-          name="activity_date" 
-          type="date" 
-          value={form.activity_date} 
-          onChange={handleChange} 
+        <input
+          name="activity_date"
+          type="date"
+          value={form.activity_date}
+          onChange={handleChange}
           style={inputStyle}
-          required 
+          required
         />
-        
+
         <button type="submit" className="btn-primary" style={{ padding: "10px" }}>
           Add Job
         </button>
       </form>
-      
+
       {error && (
-        <p className="msg-error" style={{ marginTop: "12px", textAlign: "center", color: "#fc8181" }}>
+        <p
+          className="msg-error"
+          style={{ marginTop: "12px", textAlign: "center", color: "#fc8181" }}
+        >
           {error}
         </p>
       )}

@@ -29,15 +29,77 @@ describe("job workflow", () => {
 
   it("shows dashboard metrics and filters jobs by selected stage", async () => {
     const jobs = [
-      { id: 1, title: "Frontend Engineer", company: "Acme", location: "Remote", stage: "Saved", activity_date: "2026-04-01" },
-      { id: 2, title: "Platform Engineer", company: "Beta", location: "Boston, MA", stage: "Applied", activity_date: "2026-04-02" },
-      { id: 3, title: "Product Engineer", company: "Gamma", location: "New York, NY", stage: "Interviewing", activity_date: "2026-04-03" },
-      { id: 4, title: "Staff Engineer", company: "Delta", location: "Remote", stage: "Offer", activity_date: "2026-04-04" },
+      {
+        id: 1,
+        title: "Frontend Engineer",
+        company: "Acme",
+        location: "Remote",
+        stage: "Saved",
+        activity_date: "2026-04-01",
+        response_status: "",
+      },
+      {
+        id: 2,
+        title: "Platform Engineer",
+        company: "Beta",
+        location: "Boston, MA",
+        stage: "Applied",
+        activity_date: "2026-04-02",
+        response_status: "Awaiting Response",
+      },
+      {
+        id: 3,
+        title: "Product Engineer",
+        company: "Gamma",
+        location: "New York, NY",
+        stage: "Interviewing",
+        activity_date: "2026-04-03",
+        response_status: "Responded",
+      },
+      {
+        id: 4,
+        title: "Staff Engineer",
+        company: "Delta",
+        location: "Remote",
+        stage: "Offer",
+        activity_date: "2026-04-04",
+        response_status: "Responded",
+      },
+      {
+        id: 5,
+        title: "Systems Engineer",
+        company: "Echo",
+        location: "Chicago, IL",
+        stage: "Rejected",
+        activity_date: "2026-04-05",
+        response_status: "Responded",
+      },
     ];
 
     const fetchMock = vi.fn((url) => {
       if (url === "http://127.0.0.1:8000/profile") {
         return Promise.resolve(createJsonResponse({ name: "Taylor" }));
+      }
+
+      if (url === "http://127.0.0.1:8000/dashboard/metrics") {
+        return Promise.resolve(
+          createJsonResponse({
+            stage_counts: {
+              total: 5,
+              saved: 1,
+              applied: 1,
+              interviewing: 1,
+              offers: 1,
+              rejected: 1,
+            },
+            response_tracking: {
+              active_pipeline: 4,
+              responded: 3,
+              awaiting_response: 1,
+              response_rate: 75,
+            },
+          })
+        );
       }
 
       if (url === "http://127.0.0.1:8000/jobs") {
@@ -60,7 +122,8 @@ describe("job workflow", () => {
     expect(screen.getByText("Platform Engineer")).toBeInTheDocument();
     expect(screen.getByText("Product Engineer")).toBeInTheDocument();
     expect(screen.getByText("Staff Engineer")).toBeInTheDocument();
-    expect(screen.getByText("50%")).toBeInTheDocument();
+    expect(screen.getByText("Systems Engineer")).toBeInTheDocument();
+    expect(screen.getByText("75%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Interviewing 1/i }));
 
@@ -75,6 +138,7 @@ describe("job workflow", () => {
     expect(await screen.findByText(/Filtering jobs by/i)).toHaveTextContent("response rate");
     expect(screen.getByText("Product Engineer")).toBeInTheDocument();
     expect(screen.getByText("Staff Engineer")).toBeInTheDocument();
+    expect(screen.getByText("Systems Engineer")).toBeInTheDocument();
     expect(screen.queryByText("Frontend Engineer")).not.toBeInTheDocument();
     expect(screen.queryByText("Platform Engineer")).not.toBeInTheDocument();
   });
