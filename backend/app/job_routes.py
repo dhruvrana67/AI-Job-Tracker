@@ -367,7 +367,7 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
 def get_postings(
     q: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
-    limit: int = Query(50), # ADDED LIMIT PARAMETER
+    limit: int = Query(50),  # ADDED LIMIT PARAMETER
     _current_user: str = Depends(get_current_user),
 ):
     postings = load_all_postings()
@@ -395,7 +395,7 @@ def get_postings(
             or needle in posting.source_label.lower()
         ]
 
-    return postings[:limit] # SLICED THE RETURN ARRAY
+    return postings[:limit]  # SLICED THE RETURN ARRAY
 
 
 @router.post("/postings/sync")
