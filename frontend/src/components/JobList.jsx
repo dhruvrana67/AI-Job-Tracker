@@ -1,19 +1,62 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import JobCard from "./JobCard";
 
 const API_BASE = "http://127.0.0.1:8000";
 
+function textValue(value) {
+  return (value || "").toString().toLowerCase();
+}
+
+function dateValue(value) {
+  const time = value ? new Date(value).getTime() : 0;
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function sortJobs(items, sortBy) {
+  const sorted = [...items];
+
+  switch (sortBy) {
+    case "activity_desc":
+      return sorted.sort((a, b) => dateValue(b.activity_date) - dateValue(a.activity_date));
+
+    case "activity_asc":
+      return sorted.sort((a, b) => dateValue(a.activity_date) - dateValue(b.activity_date));
+
+    case "deadline_asc":
+      return sorted.sort((a, b) => {
+        const aDate = dateValue(a.deadline);
+        const bDate = dateValue(b.deadline);
+
+        if (!aDate && !bDate) return 0;
+        if (!aDate) return 1;
+        if (!bDate) return -1;
+
+        return aDate - bDate;
+      });
+
+    case "title_asc":
+      return sorted.sort((a, b) => textValue(a.title).localeCompare(textValue(b.title)));
+
+    case "company_asc":
+      return sorted.sort((a, b) => textValue(a.company).localeCompare(textValue(b.company)));
+
+    case "stage_asc":
+      return sorted.sort((a, b) => textValue(a.stage).localeCompare(textValue(b.stage)));
+
+    default:
+      return sorted;
+  }
+}
+
 export default function JobList({
   refresh,
   query = "",
-  jobsOverride = null,
+  sortBy = "activity_desc",
   onJobsLoaded,
-  onJobUpdated,
 }) {
   const [jobs, setJobs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-
   const { token } = useAuth();
 
   useEffect(() => {
@@ -68,7 +111,7 @@ export default function JobList({
     };
   }, [refresh, token, query, onJobsLoaded]);
 
-  const visibleJobs = Array.isArray(jobsOverride) ? jobsOverride : jobs;
+  const sortedJobs = useMemo(() => sortJobs(jobs, sortBy), [jobs, sortBy]);
 
   if (isLoading) {
     return (
@@ -78,7 +121,7 @@ export default function JobList({
     );
   }
 
-  if (visibleJobs.length === 0) {
+  if (sortedJobs.length === 0) {
     return (
       <p style={{ color: "var(--text-muted)" }}>
         {query
@@ -90,8 +133,8 @@ export default function JobList({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      {visibleJobs.map((job) => (
-        <JobCard key={job.id} job={job} onJobUpdated={onJobUpdated} />
+      {sortedJobs.map((job) => (
+        <JobCard key={job.id} job={job} />
       ))}
     </div>
   );

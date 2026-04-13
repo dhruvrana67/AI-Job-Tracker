@@ -1,7 +1,34 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 
 const API_BASE = "http://127.0.0.1:8000";
+
+function textValue(value) {
+  return (value || "").toString().toLowerCase();
+}
+
+function sortPostings(items, sortBy) {
+  const sorted = [...items];
+
+  switch (sortBy) {
+    case "title_asc":
+      return sorted.sort((a, b) => textValue(a.title).localeCompare(textValue(b.title)));
+
+    case "company_asc":
+      return sorted.sort((a, b) => textValue(a.company).localeCompare(textValue(b.company)));
+
+    case "location_asc":
+      return sorted.sort((a, b) => textValue(a.location).localeCompare(textValue(b.location)));
+
+    case "source_asc":
+      return sorted.sort((a, b) =>
+        textValue(a.source_label).localeCompare(textValue(b.source_label))
+      );
+
+    default:
+      return sorted;
+  }
+}
 
 export default function BrowseJobs() {
   const { token } = useAuth();
@@ -11,6 +38,7 @@ export default function BrowseJobs() {
   const [draftSearch, setDraftSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("default");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
@@ -58,6 +86,8 @@ export default function BrowseJobs() {
     fetchPostings();
   }, [token, searchQuery, sourceFilter, refreshTick]);
 
+  const sortedPostings = useMemo(() => sortPostings(postings, sortBy), [postings, sortBy]);
+
   const handleSearch = (e) => {
     e.preventDefault();
     setSearchQuery(draftSearch.trim());
@@ -67,6 +97,7 @@ export default function BrowseJobs() {
     setDraftSearch("");
     setSearchQuery("");
     setSourceFilter("all");
+    setSortBy("default");
     setError("");
   };
 
@@ -129,12 +160,10 @@ export default function BrowseJobs() {
 
   return (
     <div className="page">
-      <div style={{ textAlign: "center", marginBottom: "20px" }}>
-        <h1>Browse Jobs</h1>
-        <p style={{ color: "var(--text-muted)" }}>
-          Discover internships and new-grad opportunities and add them to your tracker.
-        </p>
-      </div>
+      <h1>Browse Jobs</h1>
+      <p style={{ color: "var(--text-muted)", marginBottom: "20px" }}>
+        Discover internships and new-grad opportunities and add them to your tracker.
+      </p>
 
       <div className="card" style={{ marginBottom: "20px" }}>
         <form
@@ -159,26 +188,30 @@ export default function BrowseJobs() {
             onChange={(e) => setSourceFilter(e.target.value)}
             style={{ width: "180px" }}
           >
-            <option value="all">All</option>
+            <option value="all">All Sources</option>
             <option value="internships">Internships</option>
             <option value="new_grad">New Grad</option>
           </select>
 
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            style={{ width: "180px" }}
+          >
+            <option value="default">Sort: Default</option>
+            <option value="title_asc">Sort: Title A-Z</option>
+            <option value="company_asc">Sort: Company A-Z</option>
+            <option value="location_asc">Sort: Location A-Z</option>
+            <option value="source_asc">Sort: Source A-Z</option>
+          </select>
+
           <button type="submit">Search</button>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleClear}
-          >
+          <button type="button" className="btn-secondary" onClick={handleClear}>
             Clear
           </button>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleRefreshFeed}
-          >
+          <button type="button" className="btn-secondary" onClick={handleRefreshFeed}>
             Refresh Feed
           </button>
         </form>
@@ -211,18 +244,16 @@ export default function BrowseJobs() {
 
       {isLoading ? (
         <p style={{ color: "var(--text-muted)" }}>Loading job feed...</p>
-      ) : postings.length === 0 ? (
-        <p style={{ color: "var(--text-muted)" }}>
-          No job postings found.
-        </p>
+      ) : sortedPostings.length === 0 ? (
+        <p style={{ color: "var(--text-muted)" }}>No job postings found.</p>
       ) : (
         <>
           <p style={{ color: "var(--text-muted)", marginBottom: "16px", fontSize: "14px" }}>
-            {postings.length} posting{postings.length === 1 ? "" : "s"} found
+            {sortedPostings.length} posting{sortedPostings.length === 1 ? "" : "s"} found
           </p>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {postings.map((posting) => (
+            {sortedPostings.map((posting) => (
               <div
                 key={posting.id}
                 className="card"

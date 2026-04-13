@@ -310,7 +310,10 @@ def update_job(
 ):
     result = (
         config.supabase.table("jobs")
-        .select("user_email, stage")
+        .select(
+            "user_email, stage, response_status, interview_date, "
+            "follow_up_status, reminder_status"
+        )
         .eq("id", job_id)
         .execute()
     )
@@ -325,7 +328,6 @@ def update_job(
 
     data = updated.model_dump(exclude={"id"})
     data["user_email"] = current_user
-    data = _normalize_response_tracking(data)
 
     update_result = (
         config.supabase.table("jobs")
@@ -334,23 +336,75 @@ def update_job(
         .execute()
     )
 
+    # Stage change event
     old_stage = old_job_data.get("stage")
     new_stage = data.get("stage")
-
     if old_stage != new_stage:
-        event_data = {
-            "job_id": job_id,
-            "event_type": "STAGE_CHANGE",
-            "old_stage": old_stage,
-            "new_stage": new_stage,
-        }
-        config.supabase.table("job_events").insert(event_data).execute()
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "STAGE_CHANGE",
+                "old_stage": old_stage,
+                "new_stage": new_stage,
+            }
+        ).execute()
+
+    # Response status event
+    old_response_status = old_job_data.get("response_status")
+    new_response_status = data.get("response_status")
+    if old_response_status != new_response_status:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "RESPONSE_STATUS",
+                "old_stage": old_response_status,
+                "new_stage": new_response_status,
+            }
+        ).execute()
+
+    # Interview date event
+    old_interview_date = old_job_data.get("interview_date")
+    new_interview_date = data.get("interview_date")
+    if old_interview_date != new_interview_date and new_interview_date:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "INTERVIEW_SCHEDULED",
+                "old_stage": old_interview_date,
+                "new_stage": new_interview_date,
+            }
+        ).execute()
+
+    # Follow-up status event
+    old_follow_up_status = old_job_data.get("follow_up_status")
+    new_follow_up_status = data.get("follow_up_status")
+    if old_follow_up_status != new_follow_up_status:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "FOLLOW_UP_STATUS",
+                "old_stage": old_follow_up_status,
+                "new_stage": new_follow_up_status,
+            }
+        ).execute()
+
+    # Reminder status event
+    old_reminder_status = old_job_data.get("reminder_status")
+    new_reminder_status = data.get("reminder_status")
+    if old_reminder_status != new_reminder_status:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "REMINDER_STATUS",
+                "old_stage": old_reminder_status,
+                "new_stage": new_reminder_status,
+            }
+        ).execute()
 
     return {
         "message": "Job updated successfully",
         "job": update_result.data[0],
     }
-
 
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
 def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
