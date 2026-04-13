@@ -61,38 +61,45 @@ export default function JobDetail() {
   };
 
   const getEventLabel = (ev) => {
-    switch (ev.event_type) {
-      case "STAGE_CHANGE":
-        return {
-          title: `Moved to ${ev.new_stage}`,
-          subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "None"}`,
-        };
-      case "RESPONSE_STATUS":
-        return {
-          title: `Response status updated to ${ev.new_stage || "Not tracked"}`,
-          subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
-        };
-      case "INTERVIEW_SCHEDULED":
-        return {
-          title: `Interview scheduled`,
-          subtitle: `${formatDateTime(ev.created_at)} • ${ev.new_stage || "Date updated"}`,
-        };
-      case "FOLLOW_UP_STATUS":
-        return {
-          title: `Follow-up status updated to ${ev.new_stage || "Not tracked"}`,
-          subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
-        };
-      case "REMINDER_STATUS":
-        return {
-          title: `Reminder status updated to ${ev.new_stage || "Not tracked"}`,
-          subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
-        };
-      default:
-        return {
-          title: ev.event_type || "Update recorded",
-          subtitle: formatDateTime(ev.created_at),
-        };
+    if (ev.event_type === "STAGE_CHANGE" || (!ev.event_type && ev.new_stage)) {
+      return {
+        title: `Moved to ${ev.new_stage}`,
+        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "None"}`,
+      };
     }
+
+    if (ev.event_type === "RESPONSE_STATUS") {
+      return {
+        title: `Response status updated to ${ev.new_stage || "Not tracked"}`,
+        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
+      };
+    }
+
+    if (ev.event_type === "INTERVIEW_SCHEDULED") {
+      return {
+        title: "Interview scheduled",
+        subtitle: `${formatDateTime(ev.created_at)} • ${ev.new_stage || "Date updated"}`,
+      };
+    }
+
+    if (ev.event_type === "FOLLOW_UP_STATUS") {
+      return {
+        title: `Follow-up status updated to ${ev.new_stage || "Not tracked"}`,
+        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
+      };
+    }
+
+    if (ev.event_type === "REMINDER_STATUS") {
+      return {
+        title: `Reminder status updated to ${ev.new_stage || "Not tracked"}`,
+        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
+      };
+    }
+
+    return {
+      title: "Update recorded",
+      subtitle: formatDateTime(ev.created_at),
+    };
   };
 
   const fetchJobData = useCallback(async () => {
