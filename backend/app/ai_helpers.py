@@ -851,7 +851,7 @@ def _build_local_cover_letter_improvement(
             education_description = (first_education.get("description") or "").strip()
             if education_description:
                 education_paragraph = (
-                    f"{education_paragraph} {education_description.rstrip('.') }."
+                    f"{education_paragraph} {education_description.rstrip('.')}."
                 )
             lines.append(education_paragraph)
             lines.append("")

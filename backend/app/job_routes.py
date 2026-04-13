@@ -406,6 +406,7 @@ def update_job(
         "job": update_result.data[0],
     }
 
+
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
 def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
     result = (
