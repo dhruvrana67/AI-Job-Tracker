@@ -25,7 +25,9 @@ postings_cache_loaded_at: Optional[datetime] = None
 
 RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
 
-def default_response_status_for_stage(stage: str, response_status: str | None) -> str:
+
+def default_response_status_for_stage(
+        stage: str, response_status: str | None) -> str:
     if response_status not in (None, ""):
         return response_status
 
@@ -46,7 +48,10 @@ def _as_text(value) -> str:
     return str(value).strip()
 
 
-def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
+def _normalize_listing(
+        item: dict,
+        source: str,
+        fallback_id: int) -> JobPosting:
     source_label = "Internships" if source == "internships" else "New Grad"
     raw_id = item.get("id")
     posting_id = (
@@ -324,7 +329,7 @@ def update_job(
     data["response_status"] = default_response_status_for_stage(
         data.get("stage"),
         data.get("response_status") or None,
-)
+    )
     data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
 
