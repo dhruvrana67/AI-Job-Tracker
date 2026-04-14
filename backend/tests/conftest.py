@@ -97,7 +97,9 @@ class FakeQuery:
 
         if self._op == "delete":
             for row in self._matching():
-                pk = row.get("email") or row.get("user_email") or row.get("id")
+                pk = row.get("id") if self._table in {"jobs", "documents"} else None
+                if pk is None:
+                    pk = row.get("email") or row.get("user_email") or row.get("name")
                 self._store.pop(pk, None)
             return FakeResult([])
 

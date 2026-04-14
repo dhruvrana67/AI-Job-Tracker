@@ -6,6 +6,7 @@ export default function JobCard({ job, onJobUpdated }) {
   const { token } = useAuth();
   const navigate = useNavigate();
   const [currentStage, setCurrentStage] = useState(job.stage || "Saved");
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const formatDisplayDate = (value) => {
     if (!value) {
@@ -49,6 +50,38 @@ export default function JobCard({ job, onJobUpdated }) {
     } catch (err) {
       setCurrentStage(job.stage);
       console.error("Error updating stage:", err);
+    }
+  };
+
+  const handleDelete = async () => {
+    const confirmed = window.confirm(
+      `Delete ${job.title} at ${job.company}? This cannot be undone.`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setIsDeleting(true);
+
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/jobs/${job.id}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to delete job");
+      }
+
+      if (onJobUpdated) {
+        onJobUpdated();
+      }
+    } catch (err) {
+      console.error("Error deleting job:", err);
+      setIsDeleting(false);
     }
   };
 
@@ -144,6 +177,14 @@ export default function JobCard({ job, onJobUpdated }) {
           onClick={() => navigate(`/job/${job.id}`)}
         >
           View details
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={handleDelete}
+          disabled={isDeleting}
+        >
+          {isDeleting ? "Deleting..." : "Delete"}
         </button>
       </div>
     </div>

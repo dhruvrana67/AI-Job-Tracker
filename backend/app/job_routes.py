@@ -27,7 +27,7 @@ RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
 
 
 def default_response_status_for_stage(
-        stage: str, response_status: str | None) -> str:
+        stage: str, response_status: Optional[str]) -> str:
     if response_status not in (None, ""):
         return response_status
 
@@ -423,6 +423,25 @@ def update_job(
         "message": "Job updated successfully",
         "job": update_result.data[0],
     }
+
+
+@router.delete("/jobs/{job_id}")
+def delete_job(job_id: int, current_user: str = Depends(get_current_user)):
+    result = (
+        config.supabase.table("jobs")
+        .select("user_email")
+        .eq("id", job_id)
+        .execute()
+    )
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    job = result.data[0]
+    if job["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+
+    config.supabase.table("jobs").delete().eq("id", job_id).execute()
+    return {"message": "Job deleted successfully"}
 
 
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
