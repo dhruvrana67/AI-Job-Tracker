@@ -68,12 +68,18 @@ export default function JobDetail() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  const handleStageChange = async (e) => {
+ const handleStageChange = async (e) => {
+    // 1. Capture the new stage selected by the user from the dropdown
     const newStage = e.target.value;
+    
+    // 2. OPTIMISTIC UI UPDATE: Instantly update the local state.
+    // This makes the UI feel lightning-fast because the user sees the dropdown 
+    // change immediately, without waiting for the server to respond.
     const updatedForm = { ...form, stage: newStage };
     setForm(updatedForm); 
     
     try {
+      // 3. NETWORK REQUEST: Send the updated stage to the backend `update_job` route
       const res = await fetch(`http://127.0.0.1:8000/jobs/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -81,11 +87,20 @@ export default function JobDetail() {
       });
 
       if (res.ok) {
+        // Show the temporary success checkmark/message
         setSaved(true);
+        
+        // 4. TIMELINE SYNCHRONIZATION (CRITICAL SPRINT 2 LOGIC):
+        // The backend just generated a new timestamp log in the `job_events` table.
+        // We MUST call fetchJobData() here to pull that brand new history array 
+        // down to the frontend so the Activity Timeline updates on the screen instantly.
         fetchJobData();
+        
+        // Hide the success message after 3 seconds
         setTimeout(() => setSaved(false), 3000);
       }
     } catch (err) {
+      // If the network drops or the server crashes, catch the error
       setError(err.message);
     }
   };
