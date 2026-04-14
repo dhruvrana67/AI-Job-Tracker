@@ -237,7 +237,13 @@ export default function Dashboard() {
         {filteredJobs.length === 0 ? (
           <p style={{ color: "var(--text-muted)" }}>No jobs match the selected filter.</p>
         ) : (
-          filteredJobs.map((job) => <JobCard key={job.id} job={job} />)
+          filteredJobs.map((job) => (
+            <JobCard
+              key={job.id}
+              job={job}
+              onJobUpdated={() => setRefresh((prev) => !prev)}
+            />
+          ))
         )}
       </div>
     </div>

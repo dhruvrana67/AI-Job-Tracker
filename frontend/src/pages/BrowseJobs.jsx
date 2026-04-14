@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import JobCard from "../components/JobCard";
 import { useAuth } from "../context/AuthContext";
 
 const API_BASE = "http://127.0.0.1:8000";
@@ -7,10 +8,21 @@ function textValue(value) {
   return (value || "").toString().toLowerCase();
 }
 
-function sortPostings(items, sortBy) {
+function dateValue(value) {
+  const time = value ? new Date(value).getTime() : 0;
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function sortJobs(items, sortBy) {
   const sorted = [...items];
 
   switch (sortBy) {
+    case "activity_desc":
+      return sorted.sort((a, b) => dateValue(b.activity_date) - dateValue(a.activity_date));
+
+    case "activity_asc":
+      return sorted.sort((a, b) => dateValue(a.activity_date) - dateValue(b.activity_date));
+
     case "title_asc":
       return sorted.sort((a, b) => textValue(a.title).localeCompare(textValue(b.title)));
 
@@ -20,10 +32,8 @@ function sortPostings(items, sortBy) {
     case "location_asc":
       return sorted.sort((a, b) => textValue(a.location).localeCompare(textValue(b.location)));
 
-    case "source_asc":
-      return sorted.sort((a, b) =>
-        textValue(a.source_label).localeCompare(textValue(b.source_label))
-      );
+    case "stage_asc":
+      return sorted.sort((a, b) => textValue(a.stage).localeCompare(textValue(b.stage)));
 
     default:
       return sorted;
@@ -33,12 +43,10 @@ function sortPostings(items, sortBy) {
 export default function BrowseJobs() {
   const { token } = useAuth();
 
-  const [postings, setPostings] = useState([]);
-  const [applied, setApplied] = useState({});
+  const [jobs, setJobs] = useState([]);
   const [draftSearch, setDraftSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState("all");
-  const [sortBy, setSortBy] = useState("default");
+  const [sortBy, setSortBy] = useState("activity_desc");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
@@ -46,19 +54,17 @@ export default function BrowseJobs() {
   useEffect(() => {
     if (!token) return;
 
-    const fetchPostings = async () => {
+    let ignore = false;
+
+    const fetchJobs = async () => {
       setIsLoading(true);
       setError("");
 
       try {
-        const url = new URL(`${API_BASE}/postings`);
+        const url = new URL(`${API_BASE}/jobs`);
 
         if (searchQuery.trim()) {
           url.searchParams.set("q", searchQuery.trim());
-        }
-
-        if (sourceFilter !== "all") {
-          url.searchParams.set("source", sourceFilter);
         }
 
         const res = await fetch(url.toString(), {
@@ -70,23 +76,34 @@ export default function BrowseJobs() {
         const data = await res.json();
 
         if (!res.ok) {
-          throw new Error(data.detail || "Failed to load job postings");
+          throw new Error(data.detail || "Failed to load your jobs");
         }
 
-        setPostings(Array.isArray(data) ? data : []);
+        if (!ignore) {
+          setJobs(Array.isArray(data) ? data : []);
+        }
       } catch (err) {
-        console.error("Failed to fetch postings:", err);
-        setPostings([]);
-        setError(err.message || "Error loading job postings");
+        console.error("Failed to fetch jobs:", err);
+
+        if (!ignore) {
+          setJobs([]);
+          setError(err.message || "Error loading your jobs");
+        }
       } finally {
-        setIsLoading(false);
+        if (!ignore) {
+          setIsLoading(false);
+        }
       }
     };
 
-    fetchPostings();
-  }, [token, searchQuery, sourceFilter, refreshTick]);
+    fetchJobs();
 
-  const sortedPostings = useMemo(() => sortPostings(postings, sortBy), [postings, sortBy]);
+    return () => {
+      ignore = true;
+    };
+  }, [token, searchQuery, refreshTick]);
+
+  const sortedJobs = useMemo(() => sortJobs(jobs, sortBy), [jobs, sortBy]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -96,73 +113,19 @@ export default function BrowseJobs() {
   const handleClear = () => {
     setDraftSearch("");
     setSearchQuery("");
-    setSourceFilter("all");
-    setSortBy("default");
+    setSortBy("activity_desc");
     setError("");
   };
 
-  const handleRefreshFeed = async () => {
-    if (!token) return;
-
-    try {
-      setError("");
-
-      const res = await fetch(`${API_BASE}/postings/sync`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.detail || "Failed to refresh postings feed");
-      }
-
-      setRefreshTick((prev) => prev + 1);
-    } catch (err) {
-      console.error("Failed to refresh postings feed:", err);
-      setError(err.message || "Error refreshing postings feed");
-    }
-  };
-
-  const handleApply = async (posting) => {
-    setApplied((prev) => ({ ...prev, [posting.id]: true }));
-
-    if (posting.apply_url) {
-      window.open(posting.apply_url, "_blank", "noopener,noreferrer");
-    } else {
-      setError("This posting does not have an external application link.");
-    }
-
-    try {
-      const res = await fetch(
-        `${API_BASE}/postings/${encodeURIComponent(posting.id)}/apply`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.detail || "Failed to save application");
-      }
-    } catch (err) {
-      console.warn("Network error while saving application:", err);
-      setError(err.message || "Error saving application to your tracker");
-    }
+  const handleJobUpdated = () => {
+    setRefreshTick((prev) => prev + 1);
   };
 
   return (
     <div className="page">
       <h1>Browse Jobs</h1>
       <p style={{ color: "var(--text-muted)", marginBottom: "20px" }}>
-        Discover internships and new-grad opportunities and add them to your tracker.
+        Search the jobs you have added to your tracker.
       </p>
 
       <div className="card" style={{ marginBottom: "20px" }}>
@@ -177,32 +140,23 @@ export default function BrowseJobs() {
         >
           <input
             type="text"
-            placeholder="Search by title, company, location, description, or category"
+            placeholder="Search by title, company, location, stage, or notes"
             value={draftSearch}
             onChange={(e) => setDraftSearch(e.target.value)}
             style={{ flex: "1 1 260px" }}
           />
 
           <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            style={{ width: "180px" }}
-          >
-            <option value="all">All Sources</option>
-            <option value="internships">Internships</option>
-            <option value="new_grad">New Grad</option>
-          </select>
-
-          <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            style={{ width: "180px" }}
+            style={{ width: "190px" }}
           >
-            <option value="default">Sort: Default</option>
+            <option value="activity_desc">Sort: Recently Updated</option>
+            <option value="activity_asc">Sort: Oldest Updated</option>
             <option value="title_asc">Sort: Title A-Z</option>
             <option value="company_asc">Sort: Company A-Z</option>
             <option value="location_asc">Sort: Location A-Z</option>
-            <option value="source_asc">Sort: Source A-Z</option>
+            <option value="stage_asc">Sort: Stage A-Z</option>
           </select>
 
           <button type="submit">Search</button>
@@ -210,32 +164,15 @@ export default function BrowseJobs() {
           <button type="button" className="btn-secondary" onClick={handleClear}>
             Clear
           </button>
-
-          <button type="button" className="btn-secondary" onClick={handleRefreshFeed}>
-            Refresh Feed
-          </button>
         </form>
 
         <div style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>
-          {searchQuery || sourceFilter !== "all" ? (
+          {searchQuery ? (
             <>
-              Showing results
-              {searchQuery ? (
-                <>
-                  {" "}for <strong>{searchQuery}</strong>
-                </>
-              ) : null}
-              {sourceFilter !== "all" ? (
-                <>
-                  {" "}in{" "}
-                  <strong>
-                    {sourceFilter === "new_grad" ? "New Grad" : "Internships"}
-                  </strong>
-                </>
-              ) : null}
+              Showing your jobs for <strong>{searchQuery}</strong>
             </>
           ) : (
-            <>Showing all available postings</>
+            <>Showing all jobs in your tracker</>
           )}
         </div>
 
@@ -243,97 +180,20 @@ export default function BrowseJobs() {
       </div>
 
       {isLoading ? (
-        <p style={{ color: "var(--text-muted)" }}>Loading job feed...</p>
-      ) : sortedPostings.length === 0 ? (
-        <p style={{ color: "var(--text-muted)" }}>No job postings found.</p>
+        <p style={{ color: "var(--text-muted)" }}>Loading your jobs...</p>
+      ) : sortedJobs.length === 0 ? (
+        <p style={{ color: "var(--text-muted)" }}>
+          {searchQuery ? `No jobs found for "${searchQuery}".` : "No jobs added yet."}
+        </p>
       ) : (
         <>
           <p style={{ color: "var(--text-muted)", marginBottom: "16px", fontSize: "14px" }}>
-            {sortedPostings.length} posting{sortedPostings.length === 1 ? "" : "s"} found
+            {sortedJobs.length} job{sortedJobs.length === 1 ? "" : "s"} found
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {sortedPostings.map((posting) => (
-              <div
-                key={posting.id}
-                className="card"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  padding: "20px",
-                }}
-              >
-                <div style={{ flex: 1 }}>
-                  <div
-                    style={{
-                      fontWeight: 600,
-                      color: "var(--text-strong)",
-                      fontSize: "16px",
-                    }}
-                  >
-                    {posting.title}
-                  </div>
-
-                  <div
-                    style={{
-                      color: "var(--text-muted)",
-                      fontSize: "14px",
-                      margin: "4px 0 8px",
-                    }}
-                  >
-                    {posting.company} &mdash; {posting.location || "Location not listed"}
-                  </div>
-
-                  <p
-                    style={{
-                      fontSize: "14px",
-                      color: "var(--text)",
-                      marginBottom: "10px",
-                      lineHeight: "1.4",
-                    }}
-                  >
-                    {posting.description || "No description available."}
-                  </p>
-
-                  <span
-                    style={{
-                      fontSize: "13px",
-                      color: "var(--success)",
-                      fontWeight: 500,
-                      backgroundColor: "rgba(76, 175, 80, 0.1)",
-                      padding: "4px 8px",
-                      borderRadius: "4px",
-                      display: "inline-block",
-                    }}
-                  >
-                    {posting.salary_range || "Salary not listed"} &nbsp;&middot;&nbsp;{" "}
-                    {posting.job_type || "Type not listed"}
-                  </span>
-
-                  <div
-                    style={{
-                      color: "var(--text-muted)",
-                      fontSize: "13px",
-                      marginTop: "8px",
-                    }}
-                  >
-                    {posting.source_label || "External Source"}
-                    {posting.category ? ` • ${posting.category}` : ""}
-                  </div>
-                </div>
-
-                <div style={{ marginLeft: "20px" }}>
-                  <button
-                    className={applied[posting.id] ? "btn-secondary" : ""}
-                    onClick={() => handleApply(posting)}
-                    disabled={applied[posting.id]}
-                    style={{ minWidth: "110px" }}
-                  >
-                    {applied[posting.id] ? "Applied ✔" : "Apply"}
-                  </button>
-                </div>
-              </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {sortedJobs.map((job) => (
+              <JobCard key={job.id} job={job} onJobUpdated={handleJobUpdated} />
             ))}
           </div>
         </>

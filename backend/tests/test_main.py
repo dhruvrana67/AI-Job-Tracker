@@ -56,6 +56,51 @@ def test_user_b_cannot_modify_user_a_job():
     assert res.status_code == 403
 
 
+def test_user_b_cannot_delete_user_a_job():
+    client.post("/register", json={"email": "delete-a@test.com", "password": "PasswordA1"})
+    client.post("/register", json={"email": "delete-b@test.com", "password": "PasswordB1"})
+
+    token_a = client.post("/login", json={
+        "email": "delete-a@test.com", "password": "PasswordA1"
+    }).json()["access_token"]
+    create_resp = client.post("/jobs", json={
+        "title": "Private Job", "company": "A",
+        "location": "NYC", "user_email": "", "stage": "Applied",
+        "activity_date": "2024-01-01"
+    }, headers={"Authorization": f"Bearer {token_a}"})
+    job_id = create_resp.json()["job"]["id"]
+
+    token_b = client.post("/login", json={
+        "email": "delete-b@test.com", "password": "PasswordB1"
+    }).json()["access_token"]
+    res = client.delete(
+        f"/jobs/{job_id}",
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert res.status_code == 403
+
+
+def test_user_can_delete_own_job():
+    client.post("/register", json={"email": "delete-own@test.com", "password": "Password1"})
+
+    token = client.post("/login", json={
+        "email": "delete-own@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    create_resp = client.post("/jobs", json={
+        "title": "Delete Me", "company": "A",
+        "location": "NYC", "user_email": "", "stage": "Applied",
+        "activity_date": "2024-01-01"
+    }, headers=headers)
+    job_id = create_resp.json()["job"]["id"]
+
+    res = client.delete(f"/jobs/{job_id}", headers=headers)
+    assert res.status_code == 200
+
+    jobs = client.get("/jobs", headers=headers).json()
+    assert all(job["id"] != job_id for job in jobs)
+
+
 # Ownership - isolation
 def test_user_can_only_see_own_jobs():
     client.post("/register", json={"email": "user1@test.com", "password": "Password1"})
