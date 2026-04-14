@@ -514,6 +514,26 @@ def delete_job(job_id: int, current_user: str = Depends(get_current_user)):
     if job["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
+    (
+        config.supabase.table("job_events")
+        .delete()
+        .eq("job_id", job_id)
+        .execute()
+    )
+    (
+        config.supabase.table("documents")
+        .delete()
+        .eq("user_email", current_user)
+        .eq("tracked_job_id", job_id)
+        .execute()
+    )
+    (
+        config.supabase.table("documents")
+        .delete()
+        .eq("user_email", current_user)
+        .eq("job_id", job_id)
+        .execute()
+    )
     config.supabase.table("jobs").delete().eq("id", job_id).execute()
     return {"message": "Job deleted successfully"}
 
