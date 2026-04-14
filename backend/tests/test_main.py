@@ -101,6 +101,66 @@ def test_user_can_delete_own_job():
     assert all(job["id"] != job_id for job in jobs)
 
 
+def test_user_can_archive_and_restore_own_job():
+    client.post("/register", json={"email": "archive-own@test.com", "password": "Password1"})
+
+    token = client.post("/login", json={
+        "email": "archive-own@test.com", "password": "Password1"
+    }).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    create_resp = client.post("/jobs", json={
+        "title": "Archive Me", "company": "A",
+        "location": "NYC", "user_email": "", "stage": "Applied",
+        "activity_date": "2024-01-01"
+    }, headers=headers)
+    job_id = create_resp.json()["job"]["id"]
+
+    archive_res = client.post(f"/jobs/{job_id}/archive", headers=headers)
+    assert archive_res.status_code == 200
+    archived_job = archive_res.json()["job"]
+    assert archived_job["is_archived"] is True
+    assert archived_job["archived_at"]
+
+    active_jobs = client.get("/jobs", headers=headers).json()
+    assert all(job["id"] != job_id for job in active_jobs)
+
+    archived_jobs = client.get("/jobs?archived_only=true", headers=headers).json()
+    assert any(job["id"] == job_id for job in archived_jobs)
+
+    restore_res = client.post(f"/jobs/{job_id}/restore", headers=headers)
+    assert restore_res.status_code == 200
+    restored_job = restore_res.json()["job"]
+    assert restored_job["is_archived"] is False
+    assert restored_job["archived_at"] == ""
+
+    active_jobs = client.get("/jobs", headers=headers).json()
+    assert any(job["id"] == job_id for job in active_jobs)
+
+
+def test_user_b_cannot_archive_user_a_job():
+    client.post("/register", json={"email": "archive-a@test.com", "password": "PasswordA1"})
+    client.post("/register", json={"email": "archive-b@test.com", "password": "PasswordB1"})
+
+    token_a = client.post("/login", json={
+        "email": "archive-a@test.com", "password": "PasswordA1"
+    }).json()["access_token"]
+    create_resp = client.post("/jobs", json={
+        "title": "Private Archive", "company": "A",
+        "location": "NYC", "user_email": "", "stage": "Applied",
+        "activity_date": "2024-01-01"
+    }, headers={"Authorization": f"Bearer {token_a}"})
+    job_id = create_resp.json()["job"]["id"]
+
+    token_b = client.post("/login", json={
+        "email": "archive-b@test.com", "password": "PasswordB1"
+    }).json()["access_token"]
+    res = client.post(
+        f"/jobs/{job_id}/archive",
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert res.status_code == 403
+
+
 # Ownership - isolation
 def test_user_can_only_see_own_jobs():
     client.post("/register", json={"email": "user1@test.com", "password": "Password1"})
@@ -234,6 +294,7 @@ def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
         "interviewing": 1,
         "offers": 1,
         "rejected": 0,
+        "archived": 0,
     }
     assert payload["response_tracking"] == {
         "active_pipeline": 3,

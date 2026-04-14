@@ -107,7 +107,13 @@ def _normalize_response_tracking(data: dict) -> dict:
     return normalized
 
 
+def _is_archived(job: dict) -> bool:
+    return bool(job.get("is_archived"))
+
+
 def _build_dashboard_metrics(jobs: List[dict]) -> dict:
+    archived_count = len([job for job in jobs if _is_archived(job)])
+    jobs = [job for job in jobs if not _is_archived(job)]
     counts = {
         "total": len(jobs),
         "saved": 0,
@@ -115,6 +121,7 @@ def _build_dashboard_metrics(jobs: List[dict]) -> dict:
         "interviewing": 0,
         "offers": 0,
         "rejected": 0,
+        "archived": archived_count,
     }
 
     for job in jobs:
@@ -231,6 +238,8 @@ def load_all_postings(force: bool = False) -> List[JobPosting]:
 @router.get("/jobs")
 def get_jobs(
     q: Optional[str] = Query(None),
+    include_archived: bool = Query(False),
+    archived_only: bool = Query(False),
     current_user: str = Depends(get_current_user),
 ):
     result = (
@@ -241,9 +250,15 @@ def get_jobs(
     )
     jobs = result.data or []
 
+    if archived_only:
+        jobs = [job for job in jobs if _is_archived(job)]
+    elif not include_archived:
+        jobs = [job for job in jobs if not _is_archived(job)]
+
     jobs = sorted(
         jobs,
         key=lambda job: (
+            job.get("archived_at") or "",
             job.get("activity_date") or "",
             job.get("id") or 0,
         ),
@@ -268,6 +283,8 @@ def get_jobs(
 @router.post("/jobs")
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = job.model_dump(exclude={"id"})
+    data["is_archived"] = False
+    data["archived_at"] = ""
     data["response_status"] = default_response_status_for_stage(
         data.get("stage"),
         data.get("response_status") or None,
@@ -317,7 +334,7 @@ def update_job(
         config.supabase.table("jobs")
         .select(
             "user_email, stage, response_status, interview_date, "
-            "follow_up_status, reminder_status"
+            "follow_up_status, reminder_status, is_archived, archived_at"
         )
         .eq("id", job_id)
         .execute()
@@ -344,6 +361,10 @@ def update_job(
     )
     data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
+    if data.get("is_archived") is None:
+        data["is_archived"] = bool(old_job_data.get("is_archived"))
+    if data.get("archived_at") is None:
+        data["archived_at"] = old_job_data.get("archived_at") or ""
 
     # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
     # to the jobs table
@@ -423,6 +444,59 @@ def update_job(
         "message": "Job updated successfully",
         "job": update_result.data[0],
     }
+
+
+def _update_job_archive_status(
+    job_id: int,
+    current_user: str,
+    is_archived: bool,
+) -> dict:
+    result = (
+        config.supabase.table("jobs")
+        .select("user_email, is_archived")
+        .eq("id", job_id)
+        .execute()
+    )
+    if not result.data:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    job = result.data[0]
+    if job["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+
+    payload = {
+        "is_archived": is_archived,
+        "archived_at": datetime.now(timezone.utc).isoformat() if is_archived else "",
+    }
+    update_result = (
+        config.supabase.table("jobs")
+        .update(payload)
+        .eq("id", job_id)
+        .execute()
+    )
+
+    config.supabase.table("job_events").insert(
+        {
+            "job_id": job_id,
+            "event_type": "ARCHIVED" if is_archived else "RESTORED",
+            "old_stage": "active" if is_archived else "archived",
+            "new_stage": "archived" if is_archived else "active",
+        }
+    ).execute()
+
+    return update_result.data[0] if update_result.data else {**job, **payload}
+
+
+@router.post("/jobs/{job_id}/archive")
+def archive_job(job_id: int, current_user: str = Depends(get_current_user)):
+    job = _update_job_archive_status(job_id, current_user, True)
+    return {"message": "Job archived successfully", "job": job}
+
+
+@router.post("/jobs/{job_id}/restore")
+def restore_job(job_id: int, current_user: str = Depends(get_current_user)):
+    job = _update_job_archive_status(job_id, current_user, False)
+    return {"message": "Job restored successfully", "job": job}
 
 
 @router.delete("/jobs/{job_id}")

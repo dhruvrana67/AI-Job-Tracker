@@ -79,6 +79,7 @@ export default function Dashboard() {
       interviewing: 0,
       offers: 0,
       rejected: 0,
+      archived: 0,
     },
     response_tracking: {
       active_pipeline: 0,
@@ -90,6 +91,7 @@ export default function Dashboard() {
 
   const [filterMode, setFilterMode] = useState("");
   const [sortBy, setSortBy] = useState("activity_desc");
+  const [jobView, setJobView] = useState("active");
 
   useEffect(() => {
     if (!token) return;
@@ -101,7 +103,7 @@ export default function Dashboard() {
         const [profileRes, metricsRes, jobsRes] = await Promise.all([
           fetch(`${API_BASE}/profile`, { headers }),
           fetch(`${API_BASE}/dashboard/metrics`, { headers }),
-          fetch(`${API_BASE}/jobs`, { headers }),
+          fetch(`${API_BASE}/jobs${jobView === "archived" ? "?archived_only=true" : ""}`, { headers }),
         ]);
 
         if (profileRes.ok) {
@@ -124,7 +126,7 @@ export default function Dashboard() {
     };
 
     loadData();
-  }, [token, refresh]);
+  }, [token, refresh, jobView]);
 
   const displayName =
     profileName ||
@@ -132,6 +134,10 @@ export default function Dashboard() {
 
   const filteredJobs = useMemo(() => {
     let nextJobs = [...jobs];
+
+    if (jobView === "archived") {
+      return sortJobs(nextJobs, sortBy);
+    }
 
     if (filterMode === "Saved") {
       nextJobs = nextJobs.filter((job) => job.stage === "Saved");
@@ -152,7 +158,7 @@ export default function Dashboard() {
     }
 
     return sortJobs(nextJobs, sortBy);
-  }, [jobs, filterMode, sortBy]);
+  }, [jobs, filterMode, sortBy, jobView]);
 
   return (
     <div className="page">
@@ -201,6 +207,15 @@ export default function Dashboard() {
           onClick={() => setFilterMode("Rejected")}
         />
         <MetricButton
+          label="Archived"
+          value={metrics.stage_counts?.archived ?? 0}
+          hint="Hidden from active jobs"
+          onClick={() => {
+            setJobView("archived");
+            setFilterMode("");
+          }}
+        />
+        <MetricButton
           label="Response Rate"
           value={`${metrics.response_tracking?.response_rate ?? 0}%`}
           hint={`${metrics.response_tracking?.responded ?? 0}/${metrics.response_tracking?.active_pipeline ?? 0} responded`}
@@ -223,9 +238,33 @@ export default function Dashboard() {
           <button type="button" className="btn-secondary" onClick={() => setFilterMode("")}>
             Clear Filter
           </button>
+          <button
+            type="button"
+            className={jobView === "active" ? "" : "btn-secondary"}
+            onClick={() => {
+              setJobView("active");
+              setFilterMode("");
+            }}
+          >
+            Active Jobs
+          </button>
+          <button
+            type="button"
+            className={jobView === "archived" ? "" : "btn-secondary"}
+            onClick={() => {
+              setJobView("archived");
+              setFilterMode("");
+            }}
+          >
+            Archived Jobs
+          </button>
         </div>
 
-        {filterMode ? (
+        {jobView === "archived" ? (
+          <p style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>
+            Viewing archived jobs. Restore a job to return it to your active dashboard.
+          </p>
+        ) : filterMode ? (
           <p style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>
             Filtering jobs by{" "}
             <strong>{filterMode === "response_rate" ? "response rate" : filterMode}</strong>
@@ -235,7 +274,11 @@ export default function Dashboard() {
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         {filteredJobs.length === 0 ? (
-          <p style={{ color: "var(--text-muted)" }}>No jobs match the selected filter.</p>
+          <p style={{ color: "var(--text-muted)" }}>
+            {jobView === "archived"
+              ? "No archived jobs yet."
+              : "No jobs match the selected filter."}
+          </p>
         ) : (
           filteredJobs.map((job) => (
             <JobCard
