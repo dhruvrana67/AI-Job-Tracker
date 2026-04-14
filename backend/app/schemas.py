@@ -15,8 +15,8 @@ class Job(BaseModel):
     contact_notes: Optional[str] = None
 
     # Outcome tracking
-    response_status: Optional[str] = "Not tracked"
-    response_date: Optional[str] = None
+    response_status: Optional[str] = None
+    response_date: Optional[str] = ""
 
     # Interview tracking
     interview_round: Optional[str] = ""
