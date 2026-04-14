@@ -299,7 +299,7 @@ def update_job(
         raise HTTPException(status_code=404, detail="Job not found")
 
     old_job_data = result.data[0]
-    
+
     # SECURITY CHECK: Prevent users from modifying jobs they do not own
     if old_job_data["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
@@ -307,7 +307,7 @@ def update_job(
     # 2. Prepare the new data payload from the frontend request
     data = updated.model_dump(exclude={"id"})
     data["user_email"] = current_user
-    
+
     # Automatically updates response status based on the new stage (e.g., Interviewing -> Responded)
     data = _normalize_response_tracking(data)
 
@@ -338,6 +338,7 @@ def update_job(
         "message": "Job updated successfully",
         "job": update_result.data[0],
     }
+
 
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
 def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
