@@ -371,7 +371,7 @@ def update_job(
     )
 
     # 4. DATA INTEGRITY & TIMELINE: Check for transitions and log events
-    
+
     # Stage change event - This ensures the timeline stays perfectly in sync
     old_stage = old_job_data.get("stage")
     new_stage = data.get("stage")
@@ -549,7 +549,7 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
         .order("created_at", desc=True)
         .execute()
     )
-    
+
     # 3. DELIVERY: Send the sorted array of history logs back to the frontend
     return result.data
 
