@@ -127,12 +127,17 @@ export default function JobDetail() {
         setError(`Server error: ${jobRes.status}`);
       }
 
+      // 1. DATA FETCH: Request the timeline history from the get_job_events backend route
       const eventRes = await fetch(`${API_BASE}/jobs/${id}/events`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
       if (eventRes.ok) {
+        // 2. UNWRAP PAYLOAD: Convert the backend JSON response into a JavaScript array
         const eventData = await eventRes.json();
+        
+        // 3. STATE STORAGE: Store the array into local React state. 
+        // This immediately triggers React to re-render the Activity Timeline UI with fresh data.
         setEvents(eventData);
       }
     } catch {

@@ -329,7 +329,7 @@ def update_job(
     updated: Job,
     current_user: str = Depends(get_current_user),
 ):
-    # 1. Fetch the existing job to verify ownership and capture the 'old_stage'
+    # 1. Fetch the existing job to verify ownership and capture the old data
     result = (
         config.supabase.table("jobs")
         .select(
@@ -355,11 +355,6 @@ def update_job(
         data.get("response_status") or None,
     )
     data["response_date"] = data.get("response_date") or ""
-    data["response_status"] = default_response_status_for_stage(
-        data.get("stage"),
-        data.get("response_status") or None,
-    )
-    data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
     if data.get("is_archived") is None:
         data["is_archived"] = bool(old_job_data.get("is_archived"))
@@ -375,10 +370,13 @@ def update_job(
         .execute()
     )
 
-    # Stage change event
+    # 4. DATA INTEGRITY & TIMELINE: Check for transitions and log events
+
+    # Stage change event - This ensures the timeline stays perfectly in sync
     old_stage = old_job_data.get("stage")
     new_stage = data.get("stage")
     if old_stage != new_stage:
+        # PERSISTENCE 2: Insert the timestamped record for the Activity Timeline
         config.supabase.table("job_events").insert(
             {
                 "job_id": job_id,
@@ -532,6 +530,7 @@ def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
 
 @router.get("/jobs/{job_id}/events")
 def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
+    # 1. SECURITY CHECK: Verify the job exists and belongs to the requesting user
     job_check = (
         config.supabase.table("jobs")
         .select("user_email")
@@ -541,13 +540,17 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
     if not job_check.data or job_check.data[0]["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
+    # 2. DATA RETRIEVAL: Pull the complete timeline history for this specific job
     result = (
         config.supabase.table("job_events")
         .select("*")
         .eq("job_id", job_id)
+        # Sort descending so the newest changes appear at the top of the UI list
         .order("created_at", desc=True)
         .execute()
     )
+
+    # 3. DELIVERY: Send the sorted array of history logs back to the frontend
     return result.data
 
 
