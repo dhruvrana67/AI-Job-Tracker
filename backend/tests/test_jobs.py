@@ -12,6 +12,7 @@ def test_jobs_requires_auth():
 
 # Non-happy-path
 
+
 def test_create_job_requires_auth():
     response = client.post("/jobs", json={
         "id": 1, "title": "Dev", "company": "ACME",
@@ -22,6 +23,7 @@ def test_create_job_requires_auth():
 
 
 # Ownership - 403 deny
+
 
 def test_user_b_cannot_modify_user_a_job():
     client.post("/register", json={"email": "usera@test.com", "password": "PasswordA1"})
@@ -47,6 +49,7 @@ def test_user_b_cannot_modify_user_a_job():
     }, headers={"Authorization": f"Bearer {token_b}"})
     assert res.status_code == 403
 
+
 def test_user_b_cannot_delete_user_a_job():
     client.post("/register", json={"email": "delete-a@test.com", "password": "PasswordA1"})
     client.post("/register", json={"email": "delete-b@test.com", "password": "PasswordB1"})
@@ -69,6 +72,7 @@ def test_user_b_cannot_delete_user_a_job():
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert res.status_code == 403
+
 
 def test_user_can_delete_own_job():
     client.post("/register", json={"email": "delete-own@test.com", "password": "Password1"})
@@ -135,6 +139,7 @@ def test_user_can_delete_own_job():
     assert tracked_documents == []
     assert legacy_documents == []
 
+
 def test_user_can_archive_and_restore_own_job():
     client.post("/register", json={"email": "archive-own@test.com", "password": "Password1"})
 
@@ -170,6 +175,7 @@ def test_user_can_archive_and_restore_own_job():
     active_jobs = client.get("/jobs", headers=headers).json()
     assert any(job["id"] == job_id for job in active_jobs)
 
+
 def test_user_b_cannot_archive_user_a_job():
     client.post("/register", json={"email": "archive-a@test.com", "password": "PasswordA1"})
     client.post("/register", json={"email": "archive-b@test.com", "password": "PasswordB1"})
@@ -196,6 +202,7 @@ def test_user_b_cannot_archive_user_a_job():
 
 # Ownership - isolation
 
+
 def test_user_can_only_see_own_jobs():
     client.post("/register", json={"email": "user1@test.com", "password": "Password1"})
     client.post("/register", json={"email": "user2@test.com", "password": "Password2"})
@@ -216,6 +223,7 @@ def test_user_can_only_see_own_jobs():
     headers2 = {"Authorization": f"Bearer {token2}"}
     jobs = client.get("/jobs", headers=headers2).json()
     assert all(job["user_email"] != "user1@test.com" for job in jobs)
+
 
 def test_job_response_tracking_defaults_and_stage_update():
     client.post("/register", json={"email": "response@test.com", "password": "Password1"})
@@ -260,6 +268,7 @@ def test_job_response_tracking_defaults_and_stage_update():
     updated_job = update_response.json()["job"]
     assert updated_job["response_status"] == "Responded"
     assert updated_job["response_date"] == ""
+
 
 def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
     client.post("/register", json={"email": "metrics@test.com", "password": "Password1"})

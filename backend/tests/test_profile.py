@@ -37,6 +37,7 @@ def test_profile_experiences_round_trip():
     assert profile_response.status_code == 200
     assert profile_response.json()["experiences"] == payload["experiences"]
 
+
 def test_profile_defaults_experiences_to_empty_list():
     client.post("/register", json={"email": "empty-profile@test.com", "password": "Password1"})
     token = client.post("/login", json={
@@ -56,6 +57,7 @@ def test_profile_defaults_experiences_to_empty_list():
     profile_response = client.get("/profile", headers=headers)
     assert profile_response.status_code == 200
     assert profile_response.json()["experiences"] == []
+
 
 def test_profile_educations_round_trip():
     client.post("/register", json={"email": "education@test.com", "password": "Password1"})
@@ -91,6 +93,7 @@ def test_profile_educations_round_trip():
     assert profile_response.status_code == 200
     assert profile_response.json()["educations"] == payload["educations"]
 
+
 def test_profile_defaults_educations_to_empty_list():
     client.post("/register", json={"email": "empty-education@test.com", "password": "Password1"})
     token = client.post("/login", json={
@@ -110,6 +113,7 @@ def test_profile_defaults_educations_to_empty_list():
     profile_response = client.get("/profile", headers=headers)
     assert profile_response.status_code == 200
     assert profile_response.json()["educations"] == []
+
 
 def test_profile_skills_round_trip():
     client.post("/register", json={"email": "skills@test.com", "password": "Password1"})
@@ -134,6 +138,7 @@ def test_profile_skills_round_trip():
     assert profile_response.status_code == 200
     assert profile_response.json()["skills"] == payload["skills"]
 
+
 def test_profile_defaults_skills_to_empty_list():
     client.post("/register", json={"email": "empty-skills@test.com", "password": "Password1"})
     token = client.post("/login", json={
@@ -154,6 +159,7 @@ def test_profile_defaults_skills_to_empty_list():
     assert profile_response.status_code == 200
     assert profile_response.json()["skills"] == []
 
+
 def test_skills_catalog_round_trip():
     client.post("/register", json={"email": "catalog@test.com", "password": "Password1"})
     token = client.post("/login", json={
@@ -168,6 +174,7 @@ def test_skills_catalog_round_trip():
     list_response = client.get("/skills", headers=headers)
     assert list_response.status_code == 200
     assert "React" in list_response.json()
+
 
 def test_profile_career_preferences_round_trip():
     client.post("/register", json={"email": "preferences@test.com", "password": "Password1"})
@@ -198,6 +205,7 @@ def test_profile_career_preferences_round_trip():
     profile_response = client.get("/profile", headers=headers)
     assert profile_response.status_code == 200
     assert profile_response.json()["career_preferences"] == payload["career_preferences"]
+
 
 def test_profile_defaults_career_preferences():
     client.post("/register", json={"email": "empty-preferences@test.com", "password": "Password1"})
