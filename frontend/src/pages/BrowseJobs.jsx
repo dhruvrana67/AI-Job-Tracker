@@ -46,6 +46,8 @@ export default function BrowseJobs() {
   const [jobs, setJobs] = useState([]);
   const [draftSearch, setDraftSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [stageFilter, setStageFilter] = useState("all");
+  const [jobView, setJobView] = useState("active");
   const [sortBy, setSortBy] = useState("activity_desc");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -65,6 +67,10 @@ export default function BrowseJobs() {
 
         if (searchQuery.trim()) {
           url.searchParams.set("q", searchQuery.trim());
+        }
+
+        if (jobView === "archived") {
+          url.searchParams.set("archived_only", "true");
         }
 
         const res = await fetch(url.toString(), {
@@ -101,9 +107,20 @@ export default function BrowseJobs() {
     return () => {
       ignore = true;
     };
-  }, [token, searchQuery, refreshTick]);
+  }, [token, searchQuery, jobView, refreshTick]);
 
-  const sortedJobs = useMemo(() => sortJobs(jobs, sortBy), [jobs, sortBy]);
+  const filteredJobs = useMemo(() => {
+    if (stageFilter === "all") {
+      return jobs;
+    }
+
+    return jobs.filter((job) => job.stage === stageFilter);
+  }, [jobs, stageFilter]);
+
+  const sortedJobs = useMemo(
+    () => sortJobs(filteredJobs, sortBy),
+    [filteredJobs, sortBy]
+  );
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -113,6 +130,8 @@ export default function BrowseJobs() {
   const handleClear = () => {
     setDraftSearch("");
     setSearchQuery("");
+    setStageFilter("all");
+    setJobView("active");
     setSortBy("activity_desc");
     setError("");
   };
@@ -147,6 +166,19 @@ export default function BrowseJobs() {
           />
 
           <select
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value)}
+            style={{ width: "170px" }}
+          >
+            <option value="all">All Stages</option>
+            <option value="Saved">Saved</option>
+            <option value="Applied">Applied</option>
+            <option value="Interviewing">Interviewing</option>
+            <option value="Offer">Offer</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+
+          <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
             style={{ width: "190px" }}
@@ -164,15 +196,41 @@ export default function BrowseJobs() {
           <button type="button" className="btn-secondary" onClick={handleClear}>
             Clear
           </button>
+
+          <button
+            type="button"
+            className={jobView === "active" ? "" : "btn-secondary"}
+            onClick={() => setJobView("active")}
+          >
+            Active Jobs
+          </button>
+
+          <button
+            type="button"
+            className={jobView === "archived" ? "" : "btn-secondary"}
+            onClick={() => setJobView("archived")}
+          >
+            Archived Jobs
+          </button>
         </form>
 
         <div style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>
-          {searchQuery ? (
+          {searchQuery || stageFilter !== "all" || jobView === "archived" ? (
             <>
-              Showing your jobs for <strong>{searchQuery}</strong>
+              Showing {jobView === "archived" ? "archived" : "active"} jobs
+              {searchQuery ? (
+                <>
+                  {" "}for <strong>{searchQuery}</strong>
+                </>
+              ) : null}
+              {stageFilter !== "all" ? (
+                <>
+                  {" "}in <strong>{stageFilter}</strong>
+                </>
+              ) : null}
             </>
           ) : (
-            <>Showing all jobs in your tracker</>
+            <>Showing all active jobs in your tracker</>
           )}
         </div>
 
@@ -183,7 +241,11 @@ export default function BrowseJobs() {
         <p style={{ color: "var(--text-muted)" }}>Loading your jobs...</p>
       ) : sortedJobs.length === 0 ? (
         <p style={{ color: "var(--text-muted)" }}>
-          {searchQuery ? `No jobs found for "${searchQuery}".` : "No jobs added yet."}
+          {searchQuery || stageFilter !== "all"
+            ? "No jobs match the selected filters."
+            : jobView === "archived"
+              ? "No archived jobs yet."
+              : "No jobs added yet."}
         </p>
       ) : (
         <>
