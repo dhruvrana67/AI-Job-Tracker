@@ -14,16 +14,15 @@ INTERNSHIPS_URL = (
     "https://raw.githubusercontent.com/"
     "SimplifyJobs/Summer2026-Internships/dev/.github/scripts/listings.json"
 )
-
 NEW_GRAD_URL = (
     "https://raw.githubusercontent.com/"
     "SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
 )
-
 POSTINGS_CACHE_TTL_SECONDS = 60 * 30
 
 postings_cache: List[JobPosting] = []
 postings_cache_loaded_at: Optional[datetime] = None
+
 RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
 
 def default_response_status_for_stage(stage: str, response_status: str | None) -> str:
@@ -49,12 +48,9 @@ def _as_text(value) -> str:
 
 def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
     source_label = "Internships" if source == "internships" else "New Grad"
-
     raw_id = item.get("id")
     posting_id = (
-        f"{source}-{raw_id}"
-        if raw_id is not None
-        else f"{source}-{fallback_id}"
+        f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}"
     )
 
     company = _as_text(item.get("company_name") or item.get("company"))
@@ -63,19 +59,13 @@ def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
     )
     description = _as_text(item.get("description") or item.get("notes"))
     salary_range = _as_text(
-        item.get("salary_range")
-        or item.get("salary")
-        or item.get("compensation")
+        item.get("salary_range") or item.get("salary") or item.get("compensation")
     )
     job_type = _as_text(
-        item.get("terms")
-        or item.get("job_type")
-        or item.get("employment_type")
+        item.get("terms") or item.get("job_type") or item.get("employment_type")
     )
     apply_url = _as_text(
-        item.get("url")
-        or item.get("application_url")
-        or item.get("apply_url")
+        item.get("url") or item.get("application_url") or item.get("apply_url")
     )
     category = _as_text(item.get("category"))
 
@@ -148,9 +138,7 @@ def _build_dashboard_metrics(jobs: List[dict]) -> dict:
         or (job.get("stage") or "").strip() in RESPONSE_RECEIVED_STAGES
     ]
     awaiting_response = [
-        job
-        for job in active_pipeline
-        if job not in responded_jobs
+        job for job in active_pipeline if job not in responded_jobs
     ]
 
     response_rate = (
@@ -176,38 +164,33 @@ def _fetch_source(url: str, source: str) -> List[JobPosting]:
         response.raise_for_status()
         raw_data = response.json()
 
-    if not isinstance(raw_data, list):
-        raise ValueError(f"Unexpected data format from {source}")
+        if not isinstance(raw_data, list):
+            raise ValueError(f"Unexpected data format from {source}")
 
-    normalized: List[JobPosting] = []
+        normalized: List[JobPosting] = []
+        for index, item in enumerate(raw_data, start=1):
+            if not isinstance(item, dict):
+                continue
+            posting = _normalize_listing(
+                item,
+                source=source,
+                fallback_id=index,
+            )
+            if posting.title and posting.company:
+                normalized.append(posting)
 
-    for index, item in enumerate(raw_data, start=1):
-        if not isinstance(item, dict):
-            continue
-
-        posting = _normalize_listing(
-            item,
-            source=source,
-            fallback_id=index,
-        )
-
-        if posting.title and posting.company:
-            normalized.append(posting)
-
-    return normalized
+        return normalized
 
 
 def load_all_postings(force: bool = False) -> List[JobPosting]:
     global postings_cache, postings_cache_loaded_at
-
     now = datetime.now(timezone.utc)
 
     if (
         not force
         and postings_cache_loaded_at is not None
-        and (
-            now - postings_cache_loaded_at
-        ).total_seconds() < POSTINGS_CACHE_TTL_SECONDS
+        and (now - postings_cache_loaded_at).total_seconds()
+        < POSTINGS_CACHE_TTL_SECONDS
         and postings_cache
     ):
         return postings_cache
@@ -234,8 +217,7 @@ def load_all_postings(force: bool = False) -> List[JobPosting]:
         raise HTTPException(
             status_code=502,
             detail=(
-                "Failed to load external postings. "
-                + " | ".join(errors)
+                "Failed to load external postings. " + " | ".join(errors)
             ),
         )
 
@@ -256,6 +238,7 @@ def get_jobs(
         .execute()
     )
     jobs = result.data or []
+
     jobs = sorted(
         jobs,
         key=lambda job: (
@@ -287,7 +270,6 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = _normalize_response_tracking(data)
 
     result = config.supabase.table("jobs").insert(data).execute()
-
     return {
         "message": "Job created successfully",
         "job": result.data[0],
@@ -302,12 +284,10 @@ def get_job(job_id: int, current_user: str = Depends(get_current_user)):
         .eq("id", job_id)
         .execute()
     )
-
     if not result.data:
         raise HTTPException(status_code=404, detail="Job not found")
 
     job = result.data[0]
-
     if job["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
@@ -320,6 +300,7 @@ def update_job(
     updated: Job,
     current_user: str = Depends(get_current_user),
 ):
+    # 1. Fetch the existing job to verify ownership and capture the 'old_stage'
     result = (
         config.supabase.table("jobs")
         .select(
@@ -329,15 +310,16 @@ def update_job(
         .eq("id", job_id)
         .execute()
     )
-
     if not result.data:
         raise HTTPException(status_code=404, detail="Job not found")
 
     old_job_data = result.data[0]
 
+    # SECURITY CHECK: Prevent users from modifying jobs they do not own
     if old_job_data["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
+    # 2. Prepare the new data payload from the frontend request
     data = updated.model_dump(exclude={"id"})
     data["response_status"] = default_response_status_for_stage(
         data.get("stage"),
@@ -346,6 +328,7 @@ def update_job(
     data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
 
+    # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage) to the jobs table
     update_result = (
         config.supabase.table("jobs")
         .update(data)
@@ -444,7 +427,6 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
         .eq("id", job_id)
         .execute()
     )
-
     if not job_check.data or job_check.data[0]["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
@@ -455,7 +437,6 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
         .order("created_at", desc=True)
         .execute()
     )
-
     return result.data
 
 
@@ -463,6 +444,7 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
 def get_postings(
     q: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
+    limit: int = Query(50),  # ADDED LIMIT PARAMETER
     _current_user: str = Depends(get_current_user),
 ):
     postings = load_all_postings()
@@ -490,7 +472,7 @@ def get_postings(
             or needle in posting.source_label.lower()
         ]
 
-    return postings
+    return postings[:limit]  # SLICED THE RETURN ARRAY
 
 
 @router.post("/postings/sync")
@@ -506,7 +488,6 @@ def apply_to_posting(
 ):
     postings = load_all_postings()
     posting = next((p for p in postings if p.id == posting_id), None)
-
     if not posting:
         raise HTTPException(status_code=404, detail="Job posting not found")
 
@@ -518,7 +499,6 @@ def apply_to_posting(
         .eq("company", posting.company)
         .execute()
     )
-
     if already_applied.data:
         return {
             "message": "Already tracked",
