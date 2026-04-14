@@ -26,6 +26,20 @@ postings_cache_loaded_at: Optional[datetime] = None
 RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
 
 
+def default_response_status_for_stage(
+        stage: str, response_status: str | None) -> str:
+    if response_status not in (None, ""):
+        return response_status
+
+    if stage == "Applied":
+        return "Awaiting Response"
+
+    if stage in {"Interviewing", "Offer", "Rejected"}:
+        return "Responded"
+
+    return "Not tracked"
+
+
 def _as_text(value) -> str:
     if value is None:
         return ""
@@ -34,24 +48,24 @@ def _as_text(value) -> str:
     return str(value).strip()
 
 
-def _normalize_listing(item: dict, source: str, fallback_id: int) -> JobPosting:
+def _normalize_listing(
+        item: dict,
+        source: str,
+        fallback_id: int) -> JobPosting:
     source_label = "Internships" if source == "internships" else "New Grad"
     raw_id = item.get("id")
     posting_id = (
-        f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}"
-    )
+        f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}")
 
     company = _as_text(item.get("company_name") or item.get("company"))
     location = _as_text(
         item.get("location") or item.get("locations") or item.get("place")
     )
     description = _as_text(item.get("description") or item.get("notes"))
-    salary_range = _as_text(
-        item.get("salary_range") or item.get("salary") or item.get("compensation")
-    )
-    job_type = _as_text(
-        item.get("terms") or item.get("job_type") or item.get("employment_type")
-    )
+    salary_range = _as_text(item.get("salary_range") or item.get(
+        "salary") or item.get("compensation"))
+    job_type = _as_text(item.get("terms") or item.get(
+        "job_type") or item.get("employment_type"))
     apply_url = _as_text(
         item.get("url") or item.get("application_url") or item.get("apply_url")
     )
@@ -254,6 +268,16 @@ def get_jobs(
 @router.post("/jobs")
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = job.model_dump(exclude={"id"})
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
     data = _normalize_response_tracking(data)
 
@@ -291,7 +315,10 @@ def update_job(
     # 1. Fetch the existing job to verify ownership and capture the 'old_stage'
     result = (
         config.supabase.table("jobs")
-        .select("user_email, stage")
+        .select(
+            "user_email, stage, response_status, interview_date, "
+            "follow_up_status, reminder_status"
+        )
         .eq("id", job_id)
         .execute()
     )
@@ -306,12 +333,20 @@ def update_job(
 
     # 2. Prepare the new data payload from the frontend request
     data = updated.model_dump(exclude={"id"})
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
 
-    # Automatically updates response status based on the new stage (e.g., Interviewing -> Responded)
-    data = _normalize_response_tracking(data)
-
-    # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage) to the jobs table
+    # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
+    # to the jobs table
     update_result = (
         config.supabase.table("jobs")
         .update(data)
@@ -319,20 +354,70 @@ def update_job(
         .execute()
     )
 
-    # 4. DATA INTEGRITY & TIMELINE: Isolate the old and new stages to check for a transition
+    # Stage change event
     old_stage = old_job_data.get("stage")
     new_stage = data.get("stage")
-
-    # If the stage has changed, automatically log the event so the timeline stays perfectly in sync
     if old_stage != new_stage:
-        event_data = {
-            "job_id": job_id,
-            "event_type": "STAGE_CHANGE",
-            "old_stage": old_stage,
-            "new_stage": new_stage,
-        }
-        # PERSISTENCE 2 (Timeline Log): Insert the timestamped record for the Activity Timeline UI
-        config.supabase.table("job_events").insert(event_data).execute()
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "STAGE_CHANGE",
+                "old_stage": old_stage,
+                "new_stage": new_stage,
+            }
+        ).execute()
+
+    # Response status event
+    old_response_status = old_job_data.get("response_status")
+    new_response_status = data.get("response_status")
+    if old_response_status != new_response_status:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "RESPONSE_STATUS",
+                "old_stage": old_response_status,
+                "new_stage": new_response_status,
+            }
+        ).execute()
+
+    # Interview date event
+    old_interview_date = old_job_data.get("interview_date")
+    new_interview_date = data.get("interview_date")
+    if old_interview_date != new_interview_date and new_interview_date:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "INTERVIEW_SCHEDULED",
+                "old_stage": old_interview_date,
+                "new_stage": new_interview_date,
+            }
+        ).execute()
+
+    # Follow-up status event
+    old_follow_up_status = old_job_data.get("follow_up_status")
+    new_follow_up_status = data.get("follow_up_status")
+    if old_follow_up_status != new_follow_up_status:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "FOLLOW_UP_STATUS",
+                "old_stage": old_follow_up_status,
+                "new_stage": new_follow_up_status,
+            }
+        ).execute()
+
+    # Reminder status event
+    old_reminder_status = old_job_data.get("reminder_status")
+    new_reminder_status = data.get("reminder_status")
+    if old_reminder_status != new_reminder_status:
+        config.supabase.table("job_events").insert(
+            {
+                "job_id": job_id,
+                "event_type": "REMINDER_STATUS",
+                "old_stage": old_reminder_status,
+                "new_stage": new_reminder_status,
+            }
+        ).execute()
 
     return {
         "message": "Job updated successfully",

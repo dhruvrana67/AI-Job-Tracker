@@ -1,6 +1,6 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Job(BaseModel):
@@ -13,17 +13,28 @@ class Job(BaseModel):
     activity_date: str
     deadline: Optional[str] = None
     contact_notes: Optional[str] = None
-    response_status: Optional[str] = ""
+
+    # Outcome tracking
+    response_status: Optional[str] = None
     response_date: Optional[str] = ""
 
+    # Interview tracking
+    interview_round: Optional[str] = ""
+    interview_type: Optional[str] = ""
+    interview_date: Optional[str] = None
+    interviewer_name: Optional[str] = ""
+    interview_location: Optional[str] = ""
+    interview_notes: Optional[str] = ""
 
-class DashboardMetricsResponse(BaseModel):
-    stage_counts: dict
-    response_tracking: dict
+    # Follow-up / reminder tracking
+    follow_up_status: Optional[str] = "Not tracked"
+    follow_up_date: Optional[str] = None
+    follow_up_notes: Optional[str] = ""
+    reminder_status: Optional[str] = "Not tracked"
+    reminder_date: Optional[str] = None
 
 
 class JobPosting(BaseModel):
-    # Use string IDs so internships and new-grad sources can be prefixed
     id: str
     title: str
     company: str
@@ -35,6 +46,19 @@ class JobPosting(BaseModel):
     category: str = ""
     source: str = ""
     source_label: str = ""
+
+
+class DashboardMetricsResponse(BaseModel):
+    stage_counts: Dict = Field(default_factory=dict)
+    response_tracking: Dict = Field(default_factory=dict)
+    total_jobs: int = 0
+    saved: int = 0
+    applied: int = 0
+    interviewing: int = 0
+    offers: int = 0
+    rejected: int = 0
+    responded: int = 0
+    response_rate: int = 0
 
 
 class ResumeDraftRequest(BaseModel):
@@ -51,6 +75,16 @@ class ResumeDraftResponse(BaseModel):
     resume_draft: str
     based_on_job: dict
     profile_snapshot: dict
+
+
+class CoverLetterDraftRequest(BaseModel):
+    tracked_job_id: Optional[int] = None
+    job_title: str = ""
+    company: str = ""
+    location: str = ""
+    description: str = ""
+    requirements: str = ""
+    additional_context: str = ""
 
 
 class CoverLetterDraftResponse(BaseModel):
@@ -100,6 +134,11 @@ class UserCreate(BaseModel):
     password: str
 
 
+class UserLogin(BaseModel):
+    email: str
+    password: str
+
+
 class Experience(BaseModel):
     title: str = ""
     company: str = ""
@@ -126,9 +165,9 @@ class SkillCreate(BaseModel):
 
 
 class CareerPreferences(BaseModel):
-    desired_roles: List[str] = []
-    preferred_locations: List[str] = []
-    employment_types: List[str] = []
+    desired_roles: List[str] = Field(default_factory=list)
+    preferred_locations: List[str] = Field(default_factory=list)
+    employment_types: List[str] = Field(default_factory=list)
     work_setting: str = ""
     salary_expectation: str = ""
     notes: str = ""
@@ -140,10 +179,12 @@ class ProfileUpdate(BaseModel):
     location: str = ""
     phone: str = ""
     linkedin: str = ""
-    experiences: List[Experience] = []
-    educations: List[Education] = []
-    skills: List[str] = []
-    career_preferences: CareerPreferences = CareerPreferences()
+    experiences: List[Experience] = Field(default_factory=list)
+    educations: List[Education] = Field(default_factory=list)
+    skills: List[str] = Field(default_factory=list)
+    career_preferences: CareerPreferences = Field(
+        default_factory=CareerPreferences
+    )
 
 
 class PasswordChangeRequest(BaseModel):
