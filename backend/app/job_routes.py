@@ -55,20 +55,17 @@ def _normalize_listing(
     source_label = "Internships" if source == "internships" else "New Grad"
     raw_id = item.get("id")
     posting_id = (
-        f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}"
-    )
+        f"{source}-{raw_id}" if raw_id is not None else f"{source}-{fallback_id}")
 
     company = _as_text(item.get("company_name") or item.get("company"))
     location = _as_text(
         item.get("location") or item.get("locations") or item.get("place")
     )
     description = _as_text(item.get("description") or item.get("notes"))
-    salary_range = _as_text(
-        item.get("salary_range") or item.get("salary") or item.get("compensation")
-    )
-    job_type = _as_text(
-        item.get("terms") or item.get("job_type") or item.get("employment_type")
-    )
+    salary_range = _as_text(item.get("salary_range") or item.get(
+        "salary") or item.get("compensation"))
+    job_type = _as_text(item.get("terms") or item.get(
+        "job_type") or item.get("employment_type"))
     apply_url = _as_text(
         item.get("url") or item.get("application_url") or item.get("apply_url")
     )
@@ -271,6 +268,16 @@ def get_jobs(
 @router.post("/jobs")
 def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = job.model_dump(exclude={"id"})
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
     data = _normalize_response_tracking(data)
 
@@ -331,9 +338,15 @@ def update_job(
         data.get("response_status") or None,
     )
     data["response_date"] = data.get("response_date") or ""
+    data["response_status"] = default_response_status_for_stage(
+        data.get("stage"),
+        data.get("response_status") or None,
+    )
+    data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
 
-    # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage) to the jobs table
+    # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
+    # to the jobs table
     update_result = (
         config.supabase.table("jobs")
         .update(data)
