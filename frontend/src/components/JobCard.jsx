@@ -7,6 +7,7 @@ export default function JobCard({ job, onJobUpdated }) {
   const navigate = useNavigate();
   const [currentStage, setCurrentStage] = useState(job.stage || "Saved");
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isArchiveBusy, setIsArchiveBusy] = useState(false);
 
   const formatDisplayDate = (value) => {
     if (!value) {
@@ -85,6 +86,40 @@ export default function JobCard({ job, onJobUpdated }) {
     }
   };
 
+  const handleArchiveToggle = async () => {
+    const isArchived = Boolean(job.is_archived);
+    const action = isArchived ? "restore" : "archive";
+    const confirmed = window.confirm(
+      `${isArchived ? "Restore" : "Archive"} ${job.title} at ${job.company}?`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setIsArchiveBusy(true);
+
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/jobs/${job.id}/${action}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!res.ok) {
+        throw new Error(`Failed to ${action} job`);
+      }
+
+      if (onJobUpdated) {
+        onJobUpdated();
+      }
+    } catch (err) {
+      console.error(`Error ${action}ing job:`, err);
+      setIsArchiveBusy(false);
+    }
+  };
+
   return (
     <div
       className="job-card"
@@ -105,6 +140,9 @@ export default function JobCard({ job, onJobUpdated }) {
 
         <div className="job-card-meta">
           <span className="job-card-badge">{currentStage}</span>
+          {job.is_archived ? (
+            <span className="job-card-badge">Archived</span>
+          ) : null}
         </div>
 
         {(
@@ -177,6 +215,16 @@ export default function JobCard({ job, onJobUpdated }) {
           onClick={() => navigate(`/job/${job.id}`)}
         >
           View details
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={handleArchiveToggle}
+          disabled={isArchiveBusy}
+        >
+          {isArchiveBusy
+            ? job.is_archived ? "Restoring..." : "Archiving..."
+            : job.is_archived ? "Restore" : "Archive"}
         </button>
         <button
           type="button"

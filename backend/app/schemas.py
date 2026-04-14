@@ -33,6 +33,10 @@ class Job(BaseModel):
     reminder_status: Optional[str] = "Not tracked"
     reminder_date: Optional[str] = None
 
+    # Archive tracking
+    is_archived: Optional[bool] = None
+    archived_at: Optional[str] = None
+
 
 class JobPosting(BaseModel):
     id: str
