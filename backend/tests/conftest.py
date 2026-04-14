@@ -101,7 +101,7 @@ class FakeQuery:
 
         if self._op == "delete":
             for row in self._matching():
-                pk = row.get("id") if self._table in {"jobs", "documents"} else None
+                pk = row.get("id") if self._table in {"jobs", "documents", "job_events"} else None
                 if pk is None:
                     pk = row.get("email") or row.get("user_email") or row.get("name")
                 self._store.pop(pk, None)

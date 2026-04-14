@@ -40,6 +40,7 @@ export default function JobDetail() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const normalizeJob = (jobData) => ({
     ...defaultForm,
@@ -224,6 +225,38 @@ export default function JobDetail() {
     }
   };
 
+  const handleDelete = async () => {
+    const confirmed = window.confirm(
+      `Delete ${form.title} at ${form.company}? This cannot be undone.`
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setError("");
+
+    try {
+      const res = await fetch(`${API_BASE}/jobs/${id}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.detail || "Failed to delete job");
+      }
+
+      navigate("/");
+    } catch (err) {
+      setIsDeleting(false);
+      setError(err.message);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="page">
@@ -280,6 +313,14 @@ export default function JobDetail() {
               <option value="Offer">Offer</option>
               <option value="Rejected">Rejected</option>
             </select>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleDelete}
+              disabled={isDeleting}
+            >
+              {isDeleting ? "Deleting..." : "Delete Job"}
+            </button>
           </div>
         </div>
       </div>

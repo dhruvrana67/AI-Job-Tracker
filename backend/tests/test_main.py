@@ -94,11 +94,56 @@ def test_user_can_delete_own_job():
     }, headers=headers)
     job_id = create_resp.json()["job"]["id"]
 
+    config.supabase.table("job_events").insert({
+        "job_id": job_id,
+        "event_type": "STAGE_CHANGE",
+        "old_stage": "Saved",
+        "new_stage": "Applied",
+    }).execute()
+    config.supabase.table("documents").insert({
+        "user_email": "delete-own@test.com",
+        "document_type": "resume",
+        "content": "draft",
+        "tracked_job_id": job_id,
+        "title": "Resume - Delete Me",
+    }).execute()
+    config.supabase.table("documents").insert({
+        "user_email": "delete-own@test.com",
+        "doc_type": "cover_letter",
+        "content": "draft",
+        "job_id": job_id,
+        "title": "Cover Letter - Delete Me",
+    }).execute()
+
     res = client.delete(f"/jobs/{job_id}", headers=headers)
     assert res.status_code == 200
 
     jobs = client.get("/jobs", headers=headers).json()
     assert all(job["id"] != job_id for job in jobs)
+    events = (
+        config.supabase.table("job_events")
+        .select("*")
+        .eq("job_id", job_id)
+        .execute()
+        .data
+    )
+    tracked_documents = (
+        config.supabase.table("documents")
+        .select("*")
+        .eq("tracked_job_id", job_id)
+        .execute()
+        .data
+    )
+    legacy_documents = (
+        config.supabase.table("documents")
+        .select("*")
+        .eq("job_id", job_id)
+        .execute()
+        .data
+    )
+    assert events == []
+    assert tracked_documents == []
+    assert legacy_documents == []
 
 
 def test_user_can_archive_and_restore_own_job():
