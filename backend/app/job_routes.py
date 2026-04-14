@@ -288,6 +288,7 @@ def update_job(
     updated: Job,
     current_user: str = Depends(get_current_user),
 ):
+    # 1. Fetch the existing job to verify ownership and capture the 'old_stage'
     result = (
         config.supabase.table("jobs")
         .select("user_email, stage")
@@ -298,13 +299,19 @@ def update_job(
         raise HTTPException(status_code=404, detail="Job not found")
 
     old_job_data = result.data[0]
+    
+    # SECURITY CHECK: Prevent users from modifying jobs they do not own
     if old_job_data["user_email"] != current_user:
         raise HTTPException(status_code=403, detail="Access forbidden")
 
+    # 2. Prepare the new data payload from the frontend request
     data = updated.model_dump(exclude={"id"})
     data["user_email"] = current_user
+    
+    # Automatically updates response status based on the new stage (e.g., Interviewing -> Responded)
     data = _normalize_response_tracking(data)
 
+    # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage) to the jobs table
     update_result = (
         config.supabase.table("jobs")
         .update(data)
@@ -312,9 +319,11 @@ def update_job(
         .execute()
     )
 
+    # 4. DATA INTEGRITY & TIMELINE: Isolate the old and new stages to check for a transition
     old_stage = old_job_data.get("stage")
     new_stage = data.get("stage")
 
+    # If the stage has changed, automatically log the event so the timeline stays perfectly in sync
     if old_stage != new_stage:
         event_data = {
             "job_id": job_id,
@@ -322,13 +331,13 @@ def update_job(
             "old_stage": old_stage,
             "new_stage": new_stage,
         }
+        # PERSISTENCE 2 (Timeline Log): Insert the timestamped record for the Activity Timeline UI
         config.supabase.table("job_events").insert(event_data).execute()
 
     return {
         "message": "Job updated successfully",
         "job": update_result.data[0],
     }
-
 
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
 def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
