@@ -11,6 +11,8 @@ const defaultForm = {
   stage: "Saved",
   activity_date: "",
   deadline: "",
+  job_details: "",
+  job_requirements: "",
   contact_notes: "",
 
   response_status: "Not tracked",
@@ -419,6 +421,40 @@ export default function JobDetail() {
                 onClick={handleSubmit}
               >
                 Save Overview
+              </button>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
+              Job Overview
+            </h2>
+            <div className="form-group">
+              <label>Details</label>
+              <textarea
+                name="job_details"
+                rows="5"
+                placeholder="Paste the job summary, responsibilities, or important posting details..."
+                value={form.job_details || ""}
+                onChange={handleChange}
+              />
+
+              <label>Requirements</label>
+              <textarea
+                name="job_requirements"
+                rows="5"
+                placeholder="List required skills, qualifications, tools, or experience..."
+                value={form.job_requirements || ""}
+                onChange={handleChange}
+              />
+
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: "100%", marginTop: "15px" }}
+                onClick={handleSubmit}
+              >
+                Save Job Overview
               </button>
             </div>
           </div>

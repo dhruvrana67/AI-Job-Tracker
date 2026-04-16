@@ -90,8 +90,8 @@ def _get_job_context(payload: ResumeDraftRequest, current_user: str) -> Dict[str
             "job_title": (job.get("title") or "").strip(),
             "company": (job.get("company") or "").strip(),
             "location": (job.get("location") or "").strip(),
-            "description": "",
-            "requirements": "",
+            "description": _clean_context_text(job.get("job_details") or ""),
+            "requirements": _clean_context_text(job.get("job_requirements") or ""),
             "additional_context": _clean_context_text(job.get("contact_notes") or ""),
         }
 

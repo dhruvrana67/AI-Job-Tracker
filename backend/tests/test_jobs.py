@@ -321,21 +321,26 @@ def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
         },
     ]
 
+    created_job_ids = []
     for job in jobs:
         response = client.post("/jobs", json=job, headers=headers)
         assert response.status_code == 200
+        created_job_ids.append(response.json()["job"]["id"])
+
+    archive_response = client.post(f"/jobs/{created_job_ids[0]}/archive", headers=headers)
+    assert archive_response.status_code == 200
 
     metrics_response = client.get("/dashboard/metrics", headers=headers)
     assert metrics_response.status_code == 200
     payload = metrics_response.json()
     assert payload["stage_counts"] == {
-        "total": 4,
-        "saved": 1,
+        "total": 3,
+        "saved": 0,
         "applied": 1,
         "interviewing": 1,
         "offers": 1,
         "rejected": 0,
-        "archived": 0,
+        "archived": 1,
     }
     assert payload["response_tracking"] == {
         "active_pipeline": 3,
