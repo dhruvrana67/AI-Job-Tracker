@@ -12,6 +12,8 @@ class Job(BaseModel):
     stage: str
     activity_date: str
     deadline: Optional[str] = None
+    job_details: Optional[str] = ""
+    job_requirements: Optional[str] = ""
     contact_notes: Optional[str] = None
 
     # Outcome tracking

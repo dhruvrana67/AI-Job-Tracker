@@ -152,6 +152,8 @@ describe("job workflow", () => {
       stage: "Saved",
       activity_date: "2026-04-10",
       deadline: "2026-04-20",
+      job_details: "Build backend APIs for ocean logistics.",
+      job_requirements: "Python, FastAPI, and SQL experience.",
       contact_notes: "Initial recruiter outreach",
     };
     const events = [
@@ -187,6 +189,8 @@ describe("job workflow", () => {
 
     expect(await screen.findByRole("heading", { name: /Backend Engineer at Oceanic/i })).toBeInTheDocument();
     expect(screen.getByDisplayValue("Saved")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Build backend APIs for ocean logistics.")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Python, FastAPI, and SQL experience.")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Initial recruiter outreach")).toBeInTheDocument();
     expect(screen.getByText("Moved to Applied")).toBeInTheDocument();
 

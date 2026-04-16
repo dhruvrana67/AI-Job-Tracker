@@ -16,11 +16,19 @@ class FakeQuery:
         self._op = None
         self._data = None
         self._filters = {}
+        self._selected_columns = None
         self._order_by = None
         self._order_desc = False
 
     def select(self, *args, **kwargs):
         self._op = "select"
+        selected = args[0] if args else "*"
+        if selected and selected != "*":
+            self._selected_columns = [
+                col.strip()
+                for col in selected.replace("\n", " ").split(",")
+                if col.strip()
+            ]
         return self
 
     def insert(self, data):
@@ -68,7 +76,13 @@ class FakeQuery:
 
     def execute(self):
         if self._op == "select":
-            return FakeResult(self._matching())
+            rows = self._matching()
+            if self._selected_columns is None:
+                return FakeResult(rows)
+            return FakeResult([
+                {col: row.get(col) for col in self._selected_columns}
+                for row in rows
+            ])
 
         if self._op == "insert":
             data = dict(self._data)

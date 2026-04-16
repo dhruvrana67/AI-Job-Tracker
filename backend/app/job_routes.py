@@ -274,6 +274,8 @@ def get_jobs(
             or needle in (job.get("company") or "").lower()
             or needle in (job.get("location") or "").lower()
             or needle in (job.get("stage") or "").lower()
+            or needle in (job.get("job_details") or "").lower()
+            or needle in (job.get("job_requirements") or "").lower()
             or needle in (job.get("contact_notes") or "").lower()
         ]
 
@@ -540,7 +542,7 @@ def delete_job(job_id: int, current_user: str = Depends(get_current_user)):
 def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
     result = (
         config.supabase.table("jobs")
-        .select("stage, response_status, response_date")
+        .select("stage, response_status, response_date, is_archived")
         .eq("user_email", current_user)
         .execute()
     )
@@ -646,6 +648,8 @@ def apply_to_posting(
         "user_email": current_user,
         "stage": "Applied",
         "activity_date": date.today().isoformat(),
+        "job_details": posting.description,
+        "job_requirements": "",
         "contact_notes": (
             f"[{posting.source_label}] External apply: "
             f"{posting.apply_url}"
