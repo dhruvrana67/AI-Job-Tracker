@@ -6,6 +6,7 @@ from app.ai_routes import router as ai_router
 from app.auth_routes import router as auth_router
 from app.job_routes import router as job_router
 from app.profile_routes import router as profile_router
+from app.document_routes import router as document_router
 
 app = FastAPI()
 
@@ -21,6 +22,7 @@ app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(job_router)
 app.include_router(ai_router)
+app.include_router(document_router)
 
 # Re-export the shared client so tests and local tooling can still patch `main.supabase`.
 supabase = config.supabase
