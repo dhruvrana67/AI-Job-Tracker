@@ -1,11 +1,12 @@
+import os
+import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from app import config
 from app.auth_utils import get_current_user
-
 
 router = APIRouter()
 
@@ -143,7 +144,6 @@ def get_documents(
     if status:
         documents = [d for d in documents if d.get("status") == status]
     if tag:
-        # Assuming tags are stored as an array of strings
         documents = [
             d for d in documents
             if tag.lower() in [t.lower() for t in (d.get("tags") or [])]
@@ -161,7 +161,6 @@ def get_documents(
             reverse=reverse_sort,
         )
     else:
-        # Default to sorting by date
         documents = sorted(
             documents,
             key=lambda d: d.get("created_at") or "",
@@ -169,3 +168,91 @@ def get_documents(
         )
 
     return documents
+
+
+@router.post("/documents/upload")
+async def upload_document(
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    doc_type: str = Form(alias="type"),
+    tags: Optional[str] = Form(None),
+    current_user: str = Depends(get_current_user),
+):
+    # 1. Validate file extension
+    allowed_extensions = {".pdf", ".docx", ".txt"}
+    _, file_ext = os.path.splitext(file.filename or "")
+
+    if file_ext.lower() not in allowed_extensions:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid file type. Only PDF, DOCX, and TXT are allowed."
+        )
+
+    # 2. Upload the file to Supabase Storage
+    file_bytes = await file.read()
+
+    # Generate a unique filename using UUID to prevent naming collisions
+    unique_filename = f"{current_user}/{uuid.uuid4()}{file_ext}"
+
+    try:
+        config.supabase.storage.from_("documents").upload(
+            path=unique_filename,
+            file=file_bytes,
+            file_options={"content-type": file.content_type}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Storage upload failed: {str(e)}")
+
+    # 3. Create the database record
+    tag_list = [t.strip() for t in tags.split(",")] if tags else []
+
+    doc_record = {
+        "user_email": current_user,
+        "title": title,
+        "type": doc_type,
+        "status": "Draft",
+        "tags": tag_list,
+        "is_archived": False,
+        "file_path": unique_filename,
+    }
+
+    result = config.supabase.table("documents").insert(doc_record).execute()
+
+    return {"message": "Document uploaded successfully", "document": result.data[0]}
+
+
+@router.get("/documents/{document_id}/download")
+def download_document(document_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Verify ownership and get the file path
+    doc_check = (
+        config.supabase.table("documents")
+        .select("user_email, file_path")
+        .eq("id", document_id)
+        .execute()
+    )
+    if not doc_check.data or doc_check.data[0]["user_email"] != current_user:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+
+    file_path = doc_check.data[0].get("file_path")
+    if not file_path:
+        raise HTTPException(status_code=404, detail="No file found for this document")
+
+    # 2. Generate a 60-second secure download link directly from Supabase Storage
+    try:
+        response = config.supabase.storage.from_("documents").create_signed_url(
+            file_path,
+            60,
+            download=True
+        )
+
+        signed_url = response.get("signedURL")
+        if not signed_url:
+            raise ValueError("Supabase did not return a signed URL")
+
+        return {"download_url": signed_url}
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to generate download link: {str(e)}"
+        )
