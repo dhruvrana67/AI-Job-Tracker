@@ -1,5 +1,5 @@
 import lightLogo from "../assets/jobtracker-logo.png";
-import darkLogo from "../assets/jobtracker-navbar-logo.png";
+import darkLogo from "../assets/jobtracker-logo.png";
 
 export default function AuthLogo() {
   return (

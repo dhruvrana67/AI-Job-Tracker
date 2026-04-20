@@ -4,6 +4,7 @@ from typing import List, Optional
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.api_utils import require_owned_record
 from app import config
 from app.auth_utils import get_current_user
 from app.schemas import DashboardMetricsResponse, Job, JobPosting
@@ -287,16 +288,6 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data = job.model_dump(exclude={"id"})
     data["is_archived"] = False
     data["archived_at"] = ""
-    data["response_status"] = default_response_status_for_stage(
-        data.get("stage"),
-        data.get("response_status") or None,
-    )
-    data["response_date"] = data.get("response_date") or ""
-    data["response_status"] = default_response_status_for_stage(
-        data.get("stage"),
-        data.get("response_status") or None,
-    )
-    data["response_date"] = data.get("response_date") or ""
     data["user_email"] = current_user
     data = _normalize_response_tracking(data)
 
@@ -309,20 +300,12 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: int, current_user: str = Depends(get_current_user)):
-    result = (
-        config.supabase.table("jobs")
-        .select("*")
-        .eq("id", job_id)
-        .execute()
+    return require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
     )
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = result.data[0]
-    if job["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
-
-    return job
 
 
 @router.put("/jobs/{job_id}")
@@ -331,24 +314,16 @@ def update_job(
     updated: Job,
     current_user: str = Depends(get_current_user),
 ):
-    # 1. Fetch the existing job to verify ownership and capture the old data
-    result = (
-        config.supabase.table("jobs")
-        .select(
+    old_job_data = require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+        columns=(
             "user_email, stage, response_status, interview_date, "
             "follow_up_status, reminder_status, is_archived, archived_at"
-        )
-        .eq("id", job_id)
-        .execute()
+        ),
     )
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    old_job_data = result.data[0]
-
-    # SECURITY CHECK: Prevent users from modifying jobs they do not own
-    if old_job_data["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
 
     # 2. Prepare the new data payload from the frontend request
     data = updated.model_dump(exclude={"id"})
@@ -362,6 +337,7 @@ def update_job(
         data["is_archived"] = bool(old_job_data.get("is_archived"))
     if data.get("archived_at") is None:
         data["archived_at"] = old_job_data.get("archived_at") or ""
+    data = _normalize_response_tracking(data)
 
     # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
     # to the jobs table
@@ -451,18 +427,13 @@ def _update_job_archive_status(
     current_user: str,
     is_archived: bool,
 ) -> dict:
-    result = (
-        config.supabase.table("jobs")
-        .select("user_email, is_archived")
-        .eq("id", job_id)
-        .execute()
+    job = require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+        columns="user_email, is_archived",
     )
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = result.data[0]
-    if job["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
 
     payload = {
         "is_archived": is_archived,
@@ -501,18 +472,13 @@ def restore_job(job_id: int, current_user: str = Depends(get_current_user)):
 
 @router.delete("/jobs/{job_id}")
 def delete_job(job_id: int, current_user: str = Depends(get_current_user)):
-    result = (
-        config.supabase.table("jobs")
-        .select("user_email")
-        .eq("id", job_id)
-        .execute()
+    require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+        columns="user_email",
     )
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = result.data[0]
-    if job["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
 
     (
         config.supabase.table("job_events")
@@ -552,15 +518,13 @@ def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
 
 @router.get("/jobs/{job_id}/events")
 def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
-    # 1. SECURITY CHECK: Verify the job exists and belongs to the requesting user
-    job_check = (
-        config.supabase.table("jobs")
-        .select("user_email")
-        .eq("id", job_id)
-        .execute()
+    require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+        columns="user_email",
     )
-    if not job_check.data or job_check.data[0]["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
 
     # 2. DATA RETRIEVAL: Pull the complete timeline history for this specific job
     result = (
@@ -580,7 +544,7 @@ def get_job_events(job_id: int, current_user: str = Depends(get_current_user)):
 def get_postings(
     q: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
-    limit: int = Query(50),  # ADDED LIMIT PARAMETER
+    limit: int = Query(50, ge=1, le=200),
     _current_user: str = Depends(get_current_user),
 ):
     postings = load_all_postings()
@@ -655,6 +619,7 @@ def apply_to_posting(
             f"{posting.apply_url}"
         ),
     }
+    new_job = _normalize_response_tracking(new_job)
 
     result = config.supabase.table("jobs").insert(new_job).execute()
 

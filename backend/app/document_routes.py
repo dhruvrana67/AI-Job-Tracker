@@ -6,24 +6,52 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from pydantic import BaseModel
 
 from app import config
+from app.api_utils import require_owned_record
 from app.auth_utils import get_current_user
 
 router = APIRouter()
 
 
+def _normalized_document_type(document: dict) -> str:
+    return (
+        document.get("document_type")
+        or document.get("doc_type")
+        or document.get("type")
+        or ""
+    )
+
+
+def _serialize_document(document: dict) -> dict:
+    normalized = dict(document)
+    document_type = _normalized_document_type(document)
+    normalized["document_type"] = document_type
+    if document_type and not normalized.get("type"):
+        normalized["type"] = document_type
+    normalized["status"] = normalized.get("status") or "Draft"
+    normalized["tags"] = normalized.get("tags") or []
+    normalized["is_archived"] = bool(normalized.get("is_archived"))
+    return normalized
+
+
+def _require_owned_document(
+    document_id: int,
+    current_user: str,
+    *,
+    columns: str = "*",
+) -> dict:
+    return require_owned_record(
+        "documents",
+        id_value=document_id,
+        current_user=current_user,
+        resource_name="Document",
+        columns=columns,
+    )
+
+
 @router.post("/documents/{document_id}/archive")
 def archive_document(document_id: int, current_user: str = Depends(get_current_user)):
-    # Verify ownership
-    doc_check = (
-        config.supabase.table("documents")
-        .select("user_email")
-        .eq("id", document_id)
-        .execute()
-    )
-    if not doc_check.data or doc_check.data[0]["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
+    _require_owned_document(document_id, current_user, columns="user_email")
 
-    # Update status
     result = (
         config.supabase.table("documents")
         .update({"is_archived": True})
@@ -31,22 +59,16 @@ def archive_document(document_id: int, current_user: str = Depends(get_current_u
         .execute()
     )
 
-    return {"message": "Document archived", "document": result.data[0]}
+    return {
+        "message": "Document archived",
+        "document": _serialize_document(result.data[0]),
+    }
 
 
 @router.post("/documents/{document_id}/restore")
 def restore_document(document_id: int, current_user: str = Depends(get_current_user)):
-    # Verify ownership
-    doc_check = (
-        config.supabase.table("documents")
-        .select("user_email")
-        .eq("id", document_id)
-        .execute()
-    )
-    if not doc_check.data or doc_check.data[0]["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
+    _require_owned_document(document_id, current_user, columns="user_email")
 
-    # Update status
     result = (
         config.supabase.table("documents")
         .update({"is_archived": False})
@@ -54,7 +76,10 @@ def restore_document(document_id: int, current_user: str = Depends(get_current_u
         .execute()
     )
 
-    return {"message": "Document restored", "document": result.data[0]}
+    return {
+        "message": "Document restored",
+        "document": _serialize_document(result.data[0]),
+    }
 
 
 class DocumentRenameRequest(BaseModel):
@@ -67,55 +92,56 @@ def rename_document(
     payload: DocumentRenameRequest,
     current_user: str = Depends(get_current_user),
 ):
-    # 1. Verify ownership
-    doc_check = (
-        config.supabase.table("documents")
-        .select("user_email")
-        .eq("id", document_id)
-        .execute()
-    )
-    if not doc_check.data or doc_check.data[0]["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Document title is required")
 
-    # 2. Update the title
+    _require_owned_document(document_id, current_user, columns="user_email")
     result = (
         config.supabase.table("documents")
-        .update({"title": payload.title})
+        .update({"title": title})
         .eq("id", document_id)
         .execute()
     )
 
-    return {"message": "Document renamed successfully", "document": result.data[0]}
+    return {
+        "message": "Document renamed successfully",
+        "document": _serialize_document(result.data[0]),
+    }
 
 
 @router.post("/documents/{document_id}/duplicate")
 def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
-    # 1. Fetch the original document
-    doc_check = (
-        config.supabase.table("documents")
-        .select("*")
-        .eq("id", document_id)
-        .execute()
-    )
-    if not doc_check.data or doc_check.data[0]["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
+    original_doc = _require_owned_document(document_id, current_user)
+    document_type = _normalized_document_type(original_doc)
 
-    original_doc = doc_check.data[0]
-
-    # 2. Prepare the duplicated payload
     duplicate_data = {
         "user_email": current_user,
         "title": f"Copy of {original_doc.get('title', 'Untitled')}",
-        "type": original_doc.get("type"),
-        "status": "Draft",  # Reset status for the new copy
+        "type": document_type or original_doc.get("type"),
+        "document_type": document_type,
+        "doc_type": original_doc.get("doc_type") or document_type,
+        "status": "Draft",
         "tags": original_doc.get("tags", []),
-        "is_archived": False
+        "is_archived": False,
+        "content": original_doc.get("content", ""),
+        "file_path": original_doc.get("file_path"),
+        "tracked_job_id": original_doc.get("tracked_job_id"),
+        "job_id": original_doc.get("job_id"),
+        "job_title": original_doc.get("job_title", ""),
+        "company": original_doc.get("company", ""),
+        "location": original_doc.get("location", ""),
+        "description": original_doc.get("description", ""),
+        "requirements": original_doc.get("requirements", ""),
+        "additional_context": original_doc.get("additional_context", ""),
     }
 
-    # 3. Insert the new duplicated record
     result = config.supabase.table("documents").insert(duplicate_data).execute()
 
-    return {"message": "Document duplicated successfully", "document": result.data[0]}
+    return {
+        "message": "Document duplicated successfully",
+        "document": _serialize_document(result.data[0]),
+    }
 
 
 @router.get("/documents")
@@ -128,19 +154,17 @@ def get_documents(
     sort_order: Optional[str] = Query("desc"),
     current_user: str = Depends(get_current_user),
 ):
-    # 1. Fetch all active (non-archived) documents for the user
     result = (
         config.supabase.table("documents")
         .select("*")
         .eq("user_email", current_user)
-        .eq("is_archived", False)
         .execute()
     )
-    documents = result.data or []
+    documents = [_serialize_document(doc) for doc in (result.data or [])]
+    documents = [doc for doc in documents if not doc.get("is_archived")]
 
-    # 2. Apply Filters
     if doc_type:
-        documents = [d for d in documents if d.get("type") == doc_type]
+        documents = [d for d in documents if d.get("document_type") == doc_type]
     if status:
         documents = [d for d in documents if d.get("status") == status]
     if tag:
@@ -152,7 +176,6 @@ def get_documents(
         needle = q.lower()
         documents = [d for d in documents if needle in (d.get("title") or "").lower()]
 
-    # 3. Apply Sorting
     reverse_sort = sort_order.lower() == "desc"
     if sort_by == "title":
         documents = sorted(
@@ -163,7 +186,7 @@ def get_documents(
     else:
         documents = sorted(
             documents,
-            key=lambda d: d.get("created_at") or "",
+            key=lambda d: d.get("updated_at") or d.get("created_at") or d.get("id") or 0,
             reverse=reverse_sort,
         )
 
@@ -178,9 +201,15 @@ async def upload_document(
     tags: Optional[str] = Form(None),
     current_user: str = Depends(get_current_user),
 ):
-    # 1. Validate file extension
     allowed_extensions = {".pdf", ".docx", ".txt"}
     _, file_ext = os.path.splitext(file.filename or "")
+    cleaned_title = title.strip()
+    normalized_doc_type = doc_type.strip()
+
+    if not cleaned_title:
+        raise HTTPException(status_code=400, detail="Document title is required")
+    if not normalized_doc_type:
+        raise HTTPException(status_code=400, detail="Document type is required")
 
     if file_ext.lower() not in allowed_extensions:
         raise HTTPException(
@@ -188,10 +217,7 @@ async def upload_document(
             detail="Invalid file type. Only PDF, DOCX, and TXT are allowed."
         )
 
-    # 2. Upload the file to Supabase Storage
     file_bytes = await file.read()
-
-    # Generate a unique filename using UUID to prevent naming collisions
     unique_filename = f"{current_user}/{uuid.uuid4()}{file_ext}"
 
     try:
@@ -203,13 +229,13 @@ async def upload_document(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Storage upload failed: {str(e)}")
 
-    # 3. Create the database record
-    tag_list = [t.strip() for t in tags.split(",")] if tags else []
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
 
     doc_record = {
         "user_email": current_user,
-        "title": title,
-        "type": doc_type,
+        "title": cleaned_title,
+        "type": normalized_doc_type,
+        "document_type": normalized_doc_type,
         "status": "Draft",
         "tags": tag_list,
         "is_archived": False,
@@ -218,26 +244,24 @@ async def upload_document(
 
     result = config.supabase.table("documents").insert(doc_record).execute()
 
-    return {"message": "Document uploaded successfully", "document": result.data[0]}
+    return {
+        "message": "Document uploaded successfully",
+        "document": _serialize_document(result.data[0]),
+    }
 
 
 @router.get("/documents/{document_id}/download")
 def download_document(document_id: int, current_user: str = Depends(get_current_user)):
-    # 1. Verify ownership and get the file path
-    doc_check = (
-        config.supabase.table("documents")
-        .select("user_email, file_path")
-        .eq("id", document_id)
-        .execute()
+    document = _require_owned_document(
+        document_id,
+        current_user,
+        columns="user_email, file_path",
     )
-    if not doc_check.data or doc_check.data[0]["user_email"] != current_user:
-        raise HTTPException(status_code=403, detail="Access forbidden")
 
-    file_path = doc_check.data[0].get("file_path")
+    file_path = document.get("file_path")
     if not file_path:
         raise HTTPException(status_code=404, detail="No file found for this document")
 
-    # 2. Generate a 60-second secure download link directly from Supabase Storage
     try:
         response = config.supabase.storage.from_("documents").create_signed_url(
             file_path,

@@ -130,6 +130,38 @@ class FakeQuery:
         return FakeResult([])
 
 
+class FakeStorageBucket:
+    def __init__(self):
+        self.files = {}
+
+    def upload(self, path, file, file_options=None):
+        self.files[path] = {
+            "file": file,
+            "file_options": file_options or {},
+        }
+        return {"path": path}
+
+    def create_signed_url(self, path, _expires_in, download=False):
+        if path not in self.files:
+            return {}
+        suffix = "?download=1" if download else ""
+        return {"signedURL": f"https://storage.test/{path}{suffix}"}
+
+
+class FakeStorage:
+    def __init__(self):
+        self._buckets = {}
+
+    def from_(self, name):
+        if name not in self._buckets:
+            self._buckets[name] = FakeStorageBucket()
+        return self._buckets[name]
+
+    def reset(self):
+        for bucket in self._buckets.values():
+            bucket.files.clear()
+
+
 class FakeSupabase:
     def __init__(self):
         self._users = {}
@@ -141,6 +173,7 @@ class FakeSupabase:
         self._job_counter = [0]
         self._document_counter = [0]
         self._event_counter = [0]
+        self.storage = FakeStorage()
 
     def table(self, name):
         stores = {
@@ -169,6 +202,7 @@ class FakeSupabase:
         self._job_counter[0] = 0
         self._document_counter[0] = 0
         self._event_counter[0] = 0
+        self.storage.reset()
 
 
 _fake_supabase = FakeSupabase()

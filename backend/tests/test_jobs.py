@@ -5,6 +5,15 @@ from app import config
 client = TestClient(app)
 
 
+def register_and_login(email: str, password: str = "Password1"):
+    client.post("/register", json={"email": email, "password": password})
+    token = client.post(
+        "/login",
+        json={"email": email, "password": password},
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_jobs_requires_auth():
     response = client.get("/jobs")
     assert response.status_code == 401
@@ -26,28 +35,43 @@ def test_create_job_requires_auth():
 
 
 def test_user_b_cannot_modify_user_a_job():
-    client.post("/register", json={"email": "usera@test.com", "password": "PasswordA1"})
-    client.post("/register", json={"email": "userb@test.com", "password": "PasswordB1"})
-
-    token_a = client.post("/login", json={
-        "email": "usera@test.com", "password": "PasswordA1"
-    }).json()["access_token"]
+    headers_a = register_and_login("usera@test.com", "PasswordA1")
     create_resp = client.post("/jobs", json={
         "title": "A Job", "company": "A",
         "location": "NYC", "user_email": "", "stage": "Applied",
         "activity_date": "2024-01-01"
-    }, headers={"Authorization": f"Bearer {token_a}"})
+    }, headers=headers_a)
     job_id = create_resp.json()["job"]["id"]
 
-    token_b = client.post("/login", json={
-        "email": "userb@test.com", "password": "PasswordB1"
-    }).json()["access_token"]
+    headers_b = register_and_login("userb@test.com", "PasswordB1")
     res = client.put(f"/jobs/{job_id}", json={
         "title": "Hacked", "company": "B",
         "location": "NYC", "user_email": "", "stage": "Applied",
         "activity_date": "2024-01-01"
-    }, headers={"Authorization": f"Bearer {token_b}"})
+    }, headers=headers_b)
     assert res.status_code == 403
+
+
+def test_user_b_cannot_view_user_a_job():
+    headers_a = register_and_login("view-job-a@test.com", "PasswordA1")
+    headers_b = register_and_login("view-job-b@test.com", "PasswordB1")
+
+    create_resp = client.post(
+        "/jobs",
+        json={
+            "title": "Private Job",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Saved",
+            "activity_date": "2024-01-01",
+        },
+        headers=headers_a,
+    )
+    job_id = create_resp.json()["job"]["id"]
+
+    response = client.get(f"/jobs/{job_id}", headers=headers_b)
+    assert response.status_code == 403
 
 
 def test_user_b_cannot_delete_user_a_job():
@@ -198,6 +222,36 @@ def test_user_b_cannot_archive_user_a_job():
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert res.status_code == 403
+
+
+def test_user_b_cannot_view_user_a_job_events():
+    headers_a = register_and_login("events-a@test.com", "PasswordA1")
+    headers_b = register_and_login("events-b@test.com", "PasswordB1")
+
+    create_resp = client.post(
+        "/jobs",
+        json={
+            "title": "Private Event Job",
+            "company": "A",
+            "location": "NYC",
+            "user_email": "",
+            "stage": "Applied",
+            "activity_date": "2024-01-01",
+        },
+        headers=headers_a,
+    )
+    job_id = create_resp.json()["job"]["id"]
+
+    response = client.get(f"/jobs/{job_id}/events", headers=headers_b)
+    assert response.status_code == 403
+
+
+def test_job_events_returns_404_when_job_does_not_exist():
+    headers = register_and_login("missing-events@test.com")
+
+    response = client.get("/jobs/999/events", headers=headers)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Job not found"
 
 
 # Ownership - isolation
