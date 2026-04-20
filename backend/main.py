@@ -35,5 +35,6 @@ app.include_router(document_router)
 def health_check():
     return {"status": "ok"}
 
+
 # Re-export the shared client so tests and local tooling can still patch `main.supabase`.
 supabase = config.supabase
