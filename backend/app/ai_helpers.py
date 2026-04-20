@@ -8,6 +8,7 @@ import httpx
 from fastapi import HTTPException
 
 from app import config
+from app.api_utils import require_owned_record
 from app.schemas import ResumeDraftRequest
 
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -73,18 +74,12 @@ def _get_profile_for_user(current_user: str) -> Dict[str, Any]:
 
 def _get_job_context(payload: ResumeDraftRequest, current_user: str) -> Dict[str, str]:
     if payload.tracked_job_id is not None:
-        result = (
-            config.supabase.table("jobs")
-            .select("*")
-            .eq("id", payload.tracked_job_id)
-            .execute()
+        job = require_owned_record(
+            "jobs",
+            id_value=payload.tracked_job_id,
+            current_user=current_user,
+            resource_name="Tracked job",
         )
-        if not result.data:
-            raise HTTPException(status_code=404, detail="Tracked job not found.")
-
-        job = result.data[0]
-        if job.get("user_email") != current_user:
-            raise HTTPException(status_code=403, detail="Access forbidden.")
 
         return {
             "job_title": (job.get("title") or "").strip(),

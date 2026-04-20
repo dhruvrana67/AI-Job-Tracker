@@ -7,6 +7,15 @@ from app.schemas import ResumeDraftRequest
 client = TestClient(app)
 
 
+def register_and_login(email: str, password: str = "Password1"):
+    client.post("/register", json={"email": email, "password": password})
+    token = client.post(
+        "/login",
+        json={"email": email, "password": password},
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_resume_draft_requires_profile(monkeypatch):
     from app import ai_routes
 
@@ -412,6 +421,48 @@ def test_save_draft_can_use_tracked_job_context():
     assert payload["document"]["job_title"] == "Backend Engineer"
     assert payload["document"]["additional_context"] == "Focus on API design"
     assert payload["message"] == "Cover letter draft saved for Harbor Labs."
+
+
+def test_save_draft_rejects_other_users_tracked_job():
+    owner_headers = register_and_login("save-owner@test.com", "PasswordA1")
+    other_headers = register_and_login("save-other@test.com", "PasswordB1")
+
+    client.post(
+        "/profile",
+        json={"name": "Owner User", "skills": ["Python"]},
+        headers=owner_headers,
+    )
+    client.post(
+        "/profile",
+        json={"name": "Other User", "skills": ["React"]},
+        headers=other_headers,
+    )
+
+    create_job_response = client.post(
+        "/jobs",
+        json={
+            "title": "Protected Job",
+            "company": "Harbor Labs",
+            "location": "Remote",
+            "stage": "Saved",
+            "activity_date": "2026-04-09",
+        },
+        headers=owner_headers,
+    )
+    job_id = create_job_response.json()["job"]["id"]
+
+    response = client.post(
+        "/documents/save-draft",
+        json={
+            "document_type": "resume",
+            "current_draft": "Resume draft text",
+            "tracked_job_id": job_id,
+        },
+        headers=other_headers,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Access forbidden"
 
 
 def test_improve_resume_draft_uses_requested_action(monkeypatch):
@@ -1200,3 +1251,164 @@ def test_professional_improve_falls_back_when_model_barely_changes_text(monkeypa
     assert response.status_code == 200
     payload = response.json()
     assert "Offering relevant experience and technical skills" in payload["improved_draft"]
+
+
+def test_documents_list_includes_saved_drafts_with_normalized_type():
+    headers = register_and_login("docs-list@test.com")
+
+    config.supabase.table("documents").insert(
+        {
+            "user_email": "docs-list@test.com",
+            "document_type": "resume",
+            "content": "Resume draft text",
+            "title": "Resume - Frontend Engineer",
+        }
+    ).execute()
+    config.supabase.table("documents").insert(
+        {
+            "user_email": "docs-list@test.com",
+            "doc_type": "cover_letter",
+            "content": "Cover letter draft text",
+            "title": "Cover Letter - Frontend Engineer",
+        }
+    ).execute()
+    config.supabase.table("documents").insert(
+        {
+            "user_email": "docs-list@test.com",
+            "type": "portfolio",
+            "title": "Portfolio 2026",
+            "is_archived": True,
+        }
+    ).execute()
+
+    response = client.get("/documents?type=resume", headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload) == 1
+    assert payload[0]["document_type"] == "resume"
+    assert payload[0]["status"] == "Draft"
+
+    all_documents = client.get("/documents", headers=headers).json()
+    returned_titles = {item["title"] for item in all_documents}
+    assert "Resume - Frontend Engineer" in returned_titles
+    assert "Cover Letter - Frontend Engineer" in returned_titles
+    assert "Portfolio 2026" not in returned_titles
+
+
+def test_document_routes_enforce_ownership_and_missing_records():
+    owner_headers = register_and_login("docs-owner@test.com", "PasswordA1")
+    other_headers = register_and_login("docs-other@test.com", "PasswordB1")
+
+    document = config.supabase.table("documents").insert(
+        {
+            "user_email": "docs-owner@test.com",
+            "document_type": "resume",
+            "title": "Private Resume",
+            "content": "private",
+        }
+    ).execute().data[0]
+    document_id = document["id"]
+
+    archive_response = client.post(f"/documents/{document_id}/archive", headers=other_headers)
+    assert archive_response.status_code == 403
+
+    rename_response = client.put(
+        f"/documents/{document_id}/rename",
+        json={"title": "Updated Resume"},
+        headers=other_headers,
+    )
+    assert rename_response.status_code == 403
+
+    missing_response = client.post("/documents/999/archive", headers=owner_headers)
+    assert missing_response.status_code == 404
+    assert missing_response.json()["detail"] == "Document not found"
+
+
+def test_document_upload_download_rename_and_duplicate_flow():
+    headers = register_and_login("docs-flow@test.com")
+
+    upload_response = client.post(
+        "/documents/upload",
+        headers=headers,
+        files={"file": ("resume.pdf", b"pdf-bytes", "application/pdf")},
+        data={"title": "Spring Resume", "type": "resume", "tags": "ai, internship"},
+    )
+
+    assert upload_response.status_code == 200
+    uploaded = upload_response.json()["document"]
+    assert uploaded["document_type"] == "resume"
+    assert uploaded["tags"] == ["ai", "internship"]
+
+    rename_response = client.put(
+        f"/documents/{uploaded['id']}/rename",
+        json={"title": "Spring Resume Final"},
+        headers=headers,
+    )
+    assert rename_response.status_code == 200
+    assert rename_response.json()["document"]["title"] == "Spring Resume Final"
+
+    download_response = client.get(
+        f"/documents/{uploaded['id']}/download",
+        headers=headers,
+    )
+    assert download_response.status_code == 200
+    assert "https://storage.test/" in download_response.json()["download_url"]
+
+    duplicate_response = client.post(
+        f"/documents/{uploaded['id']}/duplicate",
+        headers=headers,
+    )
+    assert duplicate_response.status_code == 200
+    duplicated = duplicate_response.json()["document"]
+    assert duplicated["title"] == "Copy of Spring Resume Final"
+    assert duplicated["document_type"] == "resume"
+    assert duplicated["status"] == "Draft"
+
+
+def test_duplicate_saved_draft_preserves_content_and_context():
+    headers = register_and_login("docs-duplicate@test.com")
+
+    original = config.supabase.table("documents").insert(
+        {
+            "user_email": "docs-duplicate@test.com",
+            "document_type": "cover_letter",
+            "title": "Cover Letter - Platform Engineer",
+            "content": "Tailored cover letter",
+            "tracked_job_id": 7,
+            "job_title": "Platform Engineer",
+            "company": "Acme",
+        }
+    ).execute().data[0]
+
+    response = client.post(
+        f"/documents/{original['id']}/duplicate",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    duplicated = response.json()["document"]
+    assert duplicated["document_type"] == "cover_letter"
+    assert duplicated["content"] == "Tailored cover letter"
+    assert duplicated["tracked_job_id"] == 7
+    assert duplicated["company"] == "Acme"
+
+
+def test_rename_document_rejects_blank_title():
+    headers = register_and_login("docs-blank@test.com")
+
+    document = config.supabase.table("documents").insert(
+        {
+            "user_email": "docs-blank@test.com",
+            "document_type": "resume",
+            "title": "Original Title",
+        }
+    ).execute().data[0]
+
+    response = client.put(
+        f"/documents/{document['id']}/rename",
+        json={"title": "   "},
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Document title is required"

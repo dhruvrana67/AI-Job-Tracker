@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE } from "../lib/api";
 import JobCard from "./JobCard";
-
-const API_BASE = "http://127.0.0.1:8000";
 
 function textValue(value) {
   return (value || "").toString().toLowerCase();
@@ -62,7 +61,7 @@ export default function JobList({
   useEffect(() => {
     if (!token) return;
 
-    let ignore = false;
+    const controller = new AbortController();
 
     const fetchJobs = async () => {
       try {
@@ -74,6 +73,7 @@ export default function JobList({
 
         const res = await fetch(url.toString(), {
           headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
         });
 
         if (!res.ok) {
@@ -83,23 +83,22 @@ export default function JobList({
         const data = await res.json();
         const nextJobs = Array.isArray(data) ? data : [];
 
-        if (!ignore) {
-          setJobs(nextJobs);
-          if (onJobsLoaded) {
-            onJobsLoaded(nextJobs);
-          }
-          setIsLoading(false);
+        setJobs(nextJobs);
+        if (onJobsLoaded) {
+          onJobsLoaded(nextJobs);
         }
+        setIsLoading(false);
       } catch (err) {
+        if (err.name === "AbortError") {
+          return;
+        }
         console.error("Failed to fetch jobs:", err);
 
-        if (!ignore) {
-          setJobs([]);
-          if (onJobsLoaded) {
-            onJobsLoaded([]);
-          }
-          setIsLoading(false);
+        setJobs([]);
+        if (onJobsLoaded) {
+          onJobsLoaded([]);
         }
+        setIsLoading(false);
       }
     };
 
@@ -107,7 +106,7 @@ export default function JobList({
     fetchJobs();
 
     return () => {
-      ignore = true;
+      controller.abort();
     };
   }, [refresh, token, query, onJobsLoaded]);
 

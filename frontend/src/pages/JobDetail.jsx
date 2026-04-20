@@ -1,8 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-
-const API_BASE = "http://127.0.0.1:8000";
+import { API_BASE } from "../lib/api";
 
 const defaultForm = {
   title: "",
@@ -105,16 +104,23 @@ export default function JobDetail() {
     };
   };
 
-  const fetchJobData = useCallback(async () => {
+  const fetchJobData = useCallback(async (signal) => {
     if (!id || !token) return;
 
     setIsLoading(true);
     setError("");
 
     try {
-      const jobRes = await fetch(`${API_BASE}/jobs/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const [jobRes, eventRes] = await Promise.all([
+        fetch(`${API_BASE}/jobs/${id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        }),
+        fetch(`${API_BASE}/jobs/${id}/events`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        }),
+      ]);
 
       if (jobRes.status === 404) {
         setError("Job not found in database.");
@@ -130,28 +136,26 @@ export default function JobDetail() {
         setError(`Server error: ${jobRes.status}`);
       }
 
-      // 1. DATA FETCH: Request the timeline history from the get_job_events backend route
-      const eventRes = await fetch(`${API_BASE}/jobs/${id}/events`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
       if (eventRes.ok) {
-        // 2. UNWRAP PAYLOAD: Convert the backend JSON response into a JavaScript array
         const eventData = await eventRes.json();
-        
-        // 3. STATE STORAGE: Store the array into local React state. 
-        // This immediately triggers React to re-render the Activity Timeline UI with fresh data.
         setEvents(eventData);
       }
-    } catch {
+    } catch (err) {
+      if (err.name === "AbortError") {
+        return;
+      }
       setError("Failed to connect to backend. Is the server running?");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) {
+        setIsLoading(false);
+      }
     }
   }, [id, token]);
 
   useEffect(() => {
-    fetchJobData();
+    const controller = new AbortController();
+    fetchJobData(controller.signal);
+    return () => controller.abort();
   }, [fetchJobData]);
 
   const handleChange = (e) => {
@@ -162,13 +166,8 @@ export default function JobDetail() {
     }));
   };
 
- const handleStageChange = async (e) => {
-    // 1. Capture the new stage selected by the user from the dropdown
+  const handleStageChange = async (e) => {
     const newStage = e.target.value;
-    
-    // 2. OPTIMISTIC UI UPDATE: Instantly update the local state.
-    // This makes the UI feel lightning-fast because the user sees the dropdown 
-    // change immediately, without waiting for the server to respond.
     const updatedForm = { ...form, stage: newStage };
     setForm(updatedForm);
 
@@ -183,20 +182,11 @@ export default function JobDetail() {
       });
 
       if (res.ok) {
-        // Show the temporary success checkmark/message
         setSaved(true);
-        
-        // 4. TIMELINE SYNCHRONIZATION (CRITICAL SPRINT 2 LOGIC):
-        // The backend just generated a new timestamp log in the `job_events` table.
-        // We MUST call fetchJobData() here to pull that brand new history array 
-        // down to the frontend so the Activity Timeline updates on the screen instantly.
         fetchJobData();
-        
-        // Hide the success message after 3 seconds
         setTimeout(() => setSaved(false), 3000);
       }
     } catch (err) {
-      // If the network drops or the server crashes, catch the error
       setError(err.message);
     }
   };
@@ -277,13 +267,14 @@ export default function JobDetail() {
           marginBottom: "20px",
         }}
       >
-        <button className="btn-secondary" onClick={() => navigate("/")}>
+        <button type="button" className="btn-secondary" onClick={() => navigate("/")}>
           &larr; Back
         </button>
 
         <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
           {saved && (
             <span
+              role="status"
               style={{
                 color: "var(--success)",
                 fontSize: "0.9rem",
@@ -295,7 +286,7 @@ export default function JobDetail() {
           )}
 
           {error && (
-            <span style={{ color: "var(--error)", fontSize: "0.9rem" }}>
+            <span role="alert" style={{ color: "var(--danger)", fontSize: "0.9rem" }}>
               {error}
             </span>
           )}
@@ -308,6 +299,7 @@ export default function JobDetail() {
               value={form.stage || "Saved"}
               onChange={handleStageChange}
               className="select-pill"
+              aria-label="Job stage"
             >
               <option value="Saved">Saved</option>
               <option value="Applied">Applied</option>
@@ -671,7 +663,7 @@ export default function JobDetail() {
                       key={ev.id}
                       style={{
                         padding: "10px 0",
-                        borderLeft: "2px solid var(--primary)",
+                        borderLeft: "2px solid var(--accent)",
                         paddingLeft: "15px",
                         position: "relative",
                         marginBottom: "10px",
@@ -682,7 +674,7 @@ export default function JobDetail() {
                           width: "10px",
                           height: "10px",
                           borderRadius: "50%",
-                          background: "var(--primary)",
+                          background: "var(--accent)",
                           position: "absolute",
                           left: "-6px",
                           top: "15px",

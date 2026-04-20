@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PageShell from "../components/PageShell";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE } from "../lib/api";
 
 const EMPTY_MANUAL_CONTEXT = {
   job_title: "",
@@ -53,18 +54,19 @@ export default function Documents() {
   const [mode, setMode] = useState("tracked");
   const [selectedJobId, setSelectedJobId] = useState("");
   const [manualContext, setManualContext] = useState(EMPTY_MANUAL_CONTEXT);
-  const [draftsByType, setDraftsByType] = useState({ resume: "", coverLetter: "" });
+  const [draftsByType, setDraftsByType] = useState({ resume: "", cover_letter: "" });
   const [isLoadingContext, setIsLoadingContext] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isImproving, setIsImproving] = useState(false);
   const [activeImproveAction, setActiveImproveAction] = useState("");
   const [status, setStatus] = useState({ type: "", message: "" });
+  const statusId = useId();
   const draftText = draftsByType[documentType] || "";
   const isBusy = isGenerating || isSaving || isImproving;
 
   useEffect(() => {
-    let isMounted = true;
+    const controller = new AbortController();
 
     async function loadContext() {
       setIsLoadingContext(true);
@@ -72,20 +74,18 @@ export default function Documents() {
 
       try {
         const [profileRes, jobsRes] = await Promise.all([
-          fetch("http://127.0.0.1:8000/profile", {
+          fetch(`${API_BASE}/profile`, {
             headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
           }),
-          fetch("http://127.0.0.1:8000/jobs", {
+          fetch(`${API_BASE}/jobs`, {
             headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
           }),
         ]);
 
         const profileData = profileRes.ok ? await profileRes.json() : { skills: [], experiences: [], educations: [] };
         const jobsData = jobsRes.ok ? await jobsRes.json() : [];
-
-        if (!isMounted) {
-          return;
-        }
 
         setProfile({
           ...profileData,
@@ -100,15 +100,16 @@ export default function Documents() {
         } else {
           setMode("manual");
         }
-      } catch {
-        if (isMounted) {
-          setStatus({
-            type: "error",
-            message: "Could not load your profile or saved jobs. Check that the backend is running.",
-          });
+      } catch (error) {
+        if (error.name === "AbortError") {
+          return;
         }
+        setStatus({
+          type: "error",
+          message: "Could not load your profile or saved jobs. Check that the backend is running.",
+        });
       } finally {
-        if (isMounted) {
+        if (!controller.signal.aborted) {
           setIsLoadingContext(false);
         }
       }
@@ -119,7 +120,7 @@ export default function Documents() {
     }
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
   }, [token]);
 
@@ -136,13 +137,11 @@ export default function Documents() {
     const payload = mode === "tracked"
       ? { tracked_job_id: Number(selectedJobId) }
       : manualContext;
-    const endpoint = documentType === "resume"
-      ? "resume-draft"
-      : "cover-letter-draft";
+    const endpoint = documentType === "resume" ? "resume-draft" : "cover-letter-draft";
     const label = documentType === "resume" ? "Resume" : "Cover letter";
 
     try {
-      const response = await fetch(`http://127.0.0.1:8000/documents/${endpoint}`, {
+      const response = await fetch(`${API_BASE}/documents/${endpoint}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -205,7 +204,7 @@ export default function Documents() {
     setStatus({ type: "", message: "" });
 
     const payload = {
-      document_type: documentType === "resume" ? "resume" : "cover_letter",
+      document_type: documentType,
       current_draft: draftText,
       action,
       ...(mode === "tracked"
@@ -214,7 +213,7 @@ export default function Documents() {
     };
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/documents/improve-draft", {
+      const response = await fetch(`${API_BASE}/documents/improve-draft`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -260,7 +259,7 @@ export default function Documents() {
     setStatus({ type: "", message: "" });
 
     const payload = {
-      document_type: documentType === "resume" ? "resume" : "cover_letter",
+      document_type: documentType,
       current_draft: draftText,
       ...(mode === "tracked"
         ? { tracked_job_id: Number(selectedJobId) }
@@ -268,7 +267,7 @@ export default function Documents() {
     };
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/documents/save-draft", {
+      const response = await fetch(`${API_BASE}/documents/save-draft`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -391,6 +390,8 @@ export default function Documents() {
 
         <div
           className="card document-type-switcher"
+          role="group"
+          aria-label="Document type"
           style={{
             display: "flex",
             gap: "10px",
@@ -403,14 +404,16 @@ export default function Documents() {
             className={documentType === "resume" ? "" : "btn-secondary"}
             onClick={() => setDocumentType("resume")}
             disabled={isBusy}
+            aria-pressed={documentType === "resume"}
           >
             Resume Draft
           </button>
           <button
             type="button"
-            className={documentType === "coverLetter" ? "" : "btn-secondary"}
-            onClick={() => setDocumentType("coverLetter")}
+            className={documentType === "cover_letter" ? "" : "btn-secondary"}
+            onClick={() => setDocumentType("cover_letter")}
             disabled={isBusy}
+            aria-pressed={documentType === "cover_letter"}
           >
             Cover Letter Draft
           </button>
@@ -467,12 +470,13 @@ export default function Documents() {
 
               <div className="document-toolbar-group">
                 <div className="document-toolbar-label">Context Source</div>
-                <div className="document-toolbar-row">
+                <div className="document-toolbar-row" role="group" aria-label="Job context source">
                   <button
                     type="button"
                     className={mode === "tracked" ? "" : "btn-secondary"}
                     onClick={() => setMode("tracked")}
                     disabled={jobs.length === 0 || isBusy}
+                    aria-pressed={mode === "tracked"}
                   >
                     Use Tracked Job
                   </button>
@@ -481,6 +485,7 @@ export default function Documents() {
                     className={mode === "manual" ? "" : "btn-secondary"}
                     onClick={() => setMode("manual")}
                     disabled={isBusy}
+                    aria-pressed={mode === "manual"}
                   >
                     Paste Job Details
                   </button>
@@ -586,7 +591,12 @@ export default function Documents() {
               </button>
 
               {status.message ? (
-                <p style={{ color: status.type === "error" ? "var(--danger)" : "var(--success)", fontSize: "14px" }}>
+                <p
+                  id={statusId}
+                  role={status.type === "error" ? "alert" : "status"}
+                  aria-live="polite"
+                  style={{ color: status.type === "error" ? "var(--danger)" : "var(--success)", fontSize: "14px" }}
+                >
                   {status.message}
                 </p>
               ) : null}
@@ -679,6 +689,8 @@ export default function Documents() {
                 onChange={handleDraftTextChange}
                 placeholder={`Your generated ${documentLabel.toLowerCase()} draft will appear here.`}
                 rows="20"
+                aria-describedby={status.message ? statusId : undefined}
+                aria-label={`${documentLabel} draft editor`}
                 className="document-editor-textarea"
                 style={{
                   width: "100%",

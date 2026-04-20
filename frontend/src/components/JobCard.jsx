@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE } from "../lib/api";
 
 export default function JobCard({ job, onJobUpdated }) {
   const { token } = useAuth();
@@ -37,7 +38,7 @@ export default function JobCard({ job, onJobUpdated }) {
     setCurrentStage(newStage);
 
     try {
-      await fetch(`http://127.0.0.1:8000/jobs/${job.id}`, {
+      await fetch(`${API_BASE}/jobs/${job.id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -66,7 +67,7 @@ export default function JobCard({ job, onJobUpdated }) {
     setIsDeleting(true);
 
     try {
-      const res = await fetch(`http://127.0.0.1:8000/jobs/${job.id}`, {
+      const res = await fetch(`${API_BASE}/jobs/${job.id}`, {
         method: "DELETE",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -100,7 +101,7 @@ export default function JobCard({ job, onJobUpdated }) {
     setIsArchiveBusy(true);
 
     try {
-      const res = await fetch(`http://127.0.0.1:8000/jobs/${job.id}/${action}`, {
+      const res = await fetch(`${API_BASE}/jobs/${job.id}/${action}`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -121,13 +122,10 @@ export default function JobCard({ job, onJobUpdated }) {
   };
 
   return (
-    <div
-      className="job-card"
-      onClick={() => navigate(`/job/${job.id}`)}
-    >
+    <article className="job-card">
       <div className="job-card-main">
         <div className="job-card-top">
-          <div>
+          <div className="job-card-heading">
             <h3 className="job-card-title">{job.title}</h3>
             <p className="job-card-sub">
               {job.company} {job.location ? `• ${job.location}` : ""}
@@ -202,6 +200,7 @@ export default function JobCard({ job, onJobUpdated }) {
           onChange={handleStageChange}
           onClick={(e) => e.stopPropagation()}
           className="job-card-stage-select"
+          aria-label={`Stage for ${job.title} at ${job.company}`}
         >
           <option value="Saved">Saved</option>
           <option value="Applied">Applied</option>
@@ -235,6 +234,6 @@ export default function JobCard({ job, onJobUpdated }) {
           {isDeleting ? "Deleting..." : "Delete"}
         </button>
       </div>
-    </div>
+    </article>
   );
 }

@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import JobForm from "../components/JobForm";
 import JobCard from "../components/JobCard";
-
-const API_BASE = "http://127.0.0.1:8000";
+import { API_BASE } from "../lib/api";
 
 function sortJobs(items, sortBy) {
   const jobs = [...items];
@@ -37,12 +36,13 @@ function sortJobs(items, sortBy) {
   }
 }
 
-function MetricButton({ label, value, hint, onClick }) {
+function MetricButton({ label, value, hint, onClick, active = false }) {
   return (
     <button
       type="button"
-      className="card"
+      className={`card ${active ? "dashboard-metric-card-active" : ""}`}
       onClick={onClick}
+      aria-pressed={active}
       style={{
         minHeight: "110px",
         textAlign: "left",
@@ -92,18 +92,24 @@ export default function Dashboard() {
   const [filterMode, setFilterMode] = useState("");
   const [sortBy, setSortBy] = useState("activity_desc");
   const [jobView, setJobView] = useState("active");
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     if (!token) return;
 
     const headers = { Authorization: `Bearer ${token}` };
+    const controller = new AbortController();
 
     const loadData = async () => {
       try {
+        setLoadError("");
         const [profileRes, metricsRes, jobsRes] = await Promise.all([
-          fetch(`${API_BASE}/profile`, { headers }),
-          fetch(`${API_BASE}/dashboard/metrics`, { headers }),
-          fetch(`${API_BASE}/jobs${jobView === "archived" ? "?archived_only=true" : ""}`, { headers }),
+          fetch(`${API_BASE}/profile`, { headers, signal: controller.signal }),
+          fetch(`${API_BASE}/dashboard/metrics`, { headers, signal: controller.signal }),
+          fetch(
+            `${API_BASE}/jobs${jobView === "archived" ? "?archived_only=true" : ""}`,
+            { headers, signal: controller.signal }
+          ),
         ]);
 
         if (profileRes.ok) {
@@ -121,11 +127,19 @@ export default function Dashboard() {
           setJobs(Array.isArray(jobsData) ? jobsData : []);
         }
       } catch (error) {
+        if (error.name === "AbortError") {
+          return;
+        }
         console.error("Failed to load dashboard data:", error);
+        setLoadError("Could not refresh dashboard data. Check that the backend is running.");
       }
     };
 
     loadData();
+
+    return () => {
+      controller.abort();
+    };
   }, [token, refresh, jobView]);
 
   const displayName =
@@ -180,31 +194,37 @@ export default function Dashboard() {
           value={metrics.stage_counts?.total ?? 0}
           hint="Saved + applied pipeline"
           onClick={() => setFilterMode("")}
+          active={jobView === "active" && filterMode === ""}
         />
         <MetricButton
           label="Saved"
           value={metrics.stage_counts?.saved ?? 0}
           onClick={() => setFilterMode("Saved")}
+          active={jobView === "active" && filterMode === "Saved"}
         />
         <MetricButton
           label="Applied"
           value={metrics.stage_counts?.applied ?? 0}
           onClick={() => setFilterMode("Applied")}
+          active={jobView === "active" && filterMode === "Applied"}
         />
         <MetricButton
           label="Interviewing"
           value={metrics.stage_counts?.interviewing ?? 0}
           onClick={() => setFilterMode("Interviewing")}
+          active={jobView === "active" && filterMode === "Interviewing"}
         />
         <MetricButton
           label="Offers"
           value={metrics.stage_counts?.offers ?? 0}
           onClick={() => setFilterMode("Offer")}
+          active={jobView === "active" && filterMode === "Offer"}
         />
         <MetricButton
           label="Rejected"
           value={metrics.stage_counts?.rejected ?? 0}
           onClick={() => setFilterMode("Rejected")}
+          active={jobView === "active" && filterMode === "Rejected"}
         />
         <MetricButton
           label="Archived"
@@ -214,12 +234,14 @@ export default function Dashboard() {
             setJobView("archived");
             setFilterMode("");
           }}
+          active={jobView === "archived"}
         />
         <MetricButton
           label="Response Rate"
           value={`${metrics.response_tracking?.response_rate ?? 0}%`}
           hint={`${metrics.response_tracking?.responded ?? 0}/${metrics.response_tracking?.active_pipeline ?? 0} responded`}
           onClick={() => setFilterMode("response_rate")}
+          active={jobView === "active" && filterMode === "response_rate"}
         />
       </div>
 
@@ -227,7 +249,15 @@ export default function Dashboard() {
 
       <div className="card" style={{ marginBottom: "24px" }}>
         <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={{ width: "220px" }}>
+          <label className="sr-only" htmlFor="dashboard-sort-by">
+            Sort jobs
+          </label>
+          <select
+            id="dashboard-sort-by"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            style={{ width: "220px" }}
+          >
             <option value="activity_desc">Sort: Newest activity</option>
             <option value="activity_asc">Sort: Oldest activity</option>
             <option value="deadline_asc">Sort: Deadline soonest</option>
@@ -263,6 +293,10 @@ export default function Dashboard() {
         {jobView === "archived" ? (
           <p style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>
             Viewing archived jobs. Restore a job to return it to your active dashboard.
+          </p>
+        ) : loadError ? (
+          <p role="alert" style={{ marginTop: "12px", color: "var(--danger)", fontSize: "14px" }}>
+            {loadError}
           </p>
         ) : filterMode ? (
           <p style={{ marginTop: "12px", color: "var(--text-muted)", fontSize: "14px" }}>

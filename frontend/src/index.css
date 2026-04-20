@@ -169,6 +169,18 @@ p { margin: 0; }
 
 a { color: var(--accent); }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ── Inputs ────────────────────────────────────────── */
 input, textarea, select {
   background: var(--bg-input);
@@ -225,6 +237,14 @@ button {
 }
 
 button:hover { opacity: 0.88; }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 28%, white 72%);
+  outline-offset: 2px;
+}
 
 button.btn-secondary {
   background: var(--bg-card);
@@ -365,6 +385,23 @@ button.btn-danger {
   box-shadow: 0 10px 24px rgba(8, 15, 33, 0.14);
 }
 
+.skip-link {
+  position: absolute;
+  left: 16px;
+  top: -48px;
+  z-index: 20;
+  background: var(--bg-card);
+  color: var(--text-strong);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-input);
+  box-shadow: var(--shadow-sm);
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
 .navbar a {
   color: var(--text-nav);
   text-decoration: none;
@@ -377,6 +414,11 @@ button.btn-danger {
 
 .navbar a:hover {
   background: rgba(255,255,255,0.08);
+  color: #fff;
+}
+
+.navbar a.active {
+  background: rgba(255,255,255,0.14);
   color: #fff;
 }
 
@@ -820,15 +862,19 @@ button.btn-danger {
   align-items: stretch;
   gap: 18px;
   transition: box-shadow 0.15s, transform 0.15s, border-color 0.15s;
-  cursor: pointer;
   text-align: left;
   width: 100%;
 }
 
-.job-card:hover {
+.job-card:hover,
+.job-card:focus-within {
   box-shadow: var(--shadow-md);
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--accent) 28%, var(--border) 72%);
+}
+
+.job-card-heading {
+  min-width: 0;
 }
 
 .job-card-main {
