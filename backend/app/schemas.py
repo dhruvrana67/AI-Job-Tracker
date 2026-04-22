@@ -27,6 +27,11 @@ class Job(BaseModel):
     interviewer_name: Optional[str] = ""
     interview_location: Optional[str] = ""
     interview_notes: Optional[str] = ""
+    company_research_prompt: Optional[str] = ""
+    company_research_notes: Optional[str] = ""
+    interview_prep_notes: Optional[str] = ""
+    interview_story_bank: Optional[str] = ""
+    interview_questions_to_ask: Optional[str] = ""
 
     # Follow-up / reminder tracking
     follow_up_status: Optional[str] = "Not tracked"
@@ -57,6 +62,8 @@ class JobPosting(BaseModel):
 class DashboardMetricsResponse(BaseModel):
     stage_counts: Dict = Field(default_factory=dict)
     response_tracking: Dict = Field(default_factory=dict)
+    velocity: Dict = Field(default_factory=dict)
+    stage_conversion: Dict = Field(default_factory=dict)
     total_jobs: int = 0
     saved: int = 0
     applied: int = 0
@@ -65,6 +72,16 @@ class DashboardMetricsResponse(BaseModel):
     rejected: int = 0
     responded: int = 0
     response_rate: int = 0
+
+
+class CompanyResearchRequest(BaseModel):
+    prompt_context: str = ""
+
+
+class CompanyResearchResponse(BaseModel):
+    message: str
+    notes: str
+    job: dict
 
 
 class ResumeDraftRequest(BaseModel):

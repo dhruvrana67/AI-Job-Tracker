@@ -98,6 +98,24 @@ describe("job workflow", () => {
               awaiting_response: 1,
               response_rate: 75,
             },
+            velocity: {
+              saved_to_applied_avg_days: 2,
+              applied_to_interview_avg_days: 5,
+              interview_to_offer_avg_days: 7,
+              response_avg_days: 4,
+              time_in_stage: {
+                Saved: 2,
+                Applied: 4,
+                Interviewing: 6,
+                Offer: 3,
+                Rejected: 5,
+              },
+            },
+            stage_conversion: {
+              saved_to_applied: { completed: 4, total: 5, rate: 80 },
+              applied_to_interview: { completed: 3, total: 4, rate: 75 },
+              interview_to_offer: { completed: 1, total: 2, rate: 50 },
+            },
           })
         );
       }
@@ -123,7 +141,7 @@ describe("job workflow", () => {
     expect(screen.getByText("Product Engineer")).toBeInTheDocument();
     expect(screen.getByText("Staff Engineer")).toBeInTheDocument();
     expect(screen.getByText("Systems Engineer")).toBeInTheDocument();
-    expect(screen.getByText("75%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Response Rate 75% 3\/4 responded/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Interviewing 1/i }));
 
@@ -168,6 +186,14 @@ describe("job workflow", () => {
 
       if (url === "http://127.0.0.1:8000/jobs/42/events") {
         return Promise.resolve(createJsonResponse(events));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents?job_id=42&include_archived=true") {
+        return Promise.resolve(createJsonResponse([]));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents") {
+        return Promise.resolve(createJsonResponse([]));
       }
 
       if (url === "http://127.0.0.1:8000/jobs/42" && options.method === "PUT") {

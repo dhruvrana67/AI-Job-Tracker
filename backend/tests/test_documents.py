@@ -1412,3 +1412,89 @@ def test_rename_document_rejects_blank_title():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Document title is required"
+
+
+def test_document_library_supports_versions_linking_and_archive_views():
+    headers = register_and_login("docs-library@test.com")
+
+    job_response = client.post(
+        "/jobs",
+        json={
+            "title": "Platform Engineer",
+            "company": "Northwind",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Applied",
+            "activity_date": "2026-04-20",
+        },
+        headers=headers,
+    )
+    job_id = job_response.json()["job"]["id"]
+
+    upload_response = client.post(
+        "/documents/upload",
+        headers=headers,
+        files={"file": ("portfolio.pdf", b"portfolio-bytes", "application/pdf")},
+        data={
+            "title": "Portfolio Packet",
+            "type": "portfolio",
+            "status": "Ready",
+            "tags": "portfolio, onsite",
+            "job_id": str(job_id),
+        },
+    )
+    assert upload_response.status_code == 200
+    uploaded = upload_response.json()["document"]
+    assert uploaded["linked_job_ids"] == [job_id]
+    assert uploaded["version_count"] == 1
+
+    version_response = client.post(
+        f"/documents/{uploaded['id']}/versions/text",
+        json={"content": "Updated talking points", "notes": "Tailored for final round"},
+        headers=headers,
+    )
+    assert version_response.status_code == 200
+    versioned = version_response.json()["document"]
+    assert versioned["version_count"] == 2
+    latest_version_id = versioned["current_version_id"]
+
+    metadata_response = client.put(
+        f"/documents/{uploaded['id']}/metadata",
+        json={
+            "document_type": "portfolio",
+            "status": "Submitted",
+            "tags": ["portfolio", "final-round"],
+        },
+        headers=headers,
+    )
+    assert metadata_response.status_code == 200
+    assert metadata_response.json()["document"]["status"] == "Submitted"
+    assert metadata_response.json()["document"]["tags"] == ["portfolio", "final-round"]
+
+    linked_documents = client.get(f"/documents?job_id={job_id}", headers=headers)
+    assert linked_documents.status_code == 200
+    assert len(linked_documents.json()) == 1
+
+    download_response = client.get(
+        f"/documents/{uploaded['id']}/download?version_id={latest_version_id}",
+        headers=headers,
+    )
+    assert download_response.status_code == 200
+    assert download_response.json()["download_url"].startswith("data:text/plain")
+
+    unlink_response = client.post(
+        f"/documents/{uploaded['id']}/unlink",
+        json={"job_id": job_id},
+        headers=headers,
+    )
+    assert unlink_response.status_code == 200
+    assert unlink_response.json()["document"]["linked_job_ids"] == []
+
+    archive_response = client.post(f"/documents/{uploaded['id']}/archive", headers=headers)
+    assert archive_response.status_code == 200
+
+    active_documents = client.get("/documents", headers=headers).json()
+    assert all(document["id"] != uploaded["id"] for document in active_documents)
+
+    archived_documents = client.get("/documents?archived_only=true", headers=headers).json()
+    assert any(document["id"] == uploaded["id"] for document in archived_documents)

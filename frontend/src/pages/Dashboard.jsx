@@ -87,6 +87,18 @@ export default function Dashboard() {
       awaiting_response: 0,
       response_rate: 0,
     },
+    velocity: {
+      saved_to_applied_avg_days: 0,
+      applied_to_interview_avg_days: 0,
+      interview_to_offer_avg_days: 0,
+      response_avg_days: 0,
+      time_in_stage: {},
+    },
+    stage_conversion: {
+      saved_to_applied: { completed: 0, total: 0, rate: 0 },
+      applied_to_interview: { completed: 0, total: 0, rate: 0 },
+      interview_to_offer: { completed: 0, total: 0, rate: 0 },
+    },
   });
 
   const [filterMode, setFilterMode] = useState("");
@@ -243,6 +255,107 @@ export default function Dashboard() {
           onClick={() => setFilterMode("response_rate")}
           active={jobView === "active" && filterMode === "response_rate"}
         />
+      </div>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gap: "16px",
+          marginBottom: "24px",
+        }}
+      >
+        <div className="card" style={{ display: "grid", gap: "12px" }}>
+          <div>
+            <h2 style={{ marginBottom: "6px" }}>Stage Conversion</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+              How often tracked jobs move deeper into the pipeline.
+            </p>
+          </div>
+          {[
+            ["Saved to Applied", metrics.stage_conversion?.saved_to_applied],
+            ["Applied to Interview", metrics.stage_conversion?.applied_to_interview],
+            ["Interview to Offer", metrics.stage_conversion?.interview_to_offer],
+          ].map(([label, data]) => (
+            <div
+              key={label}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "color-mix(in srgb, var(--bg-card) 86%, var(--accent) 14%)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{label}</div>
+                <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                  {data?.completed ?? 0}/{data?.total ?? 0} jobs
+                </div>
+              </div>
+              <div style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-strong)" }}>
+                {data?.rate ?? 0}%
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card" style={{ display: "grid", gap: "12px" }}>
+          <div>
+            <h2 style={{ marginBottom: "6px" }}>Pipeline Velocity</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+              Average time between key milestones across your tracked jobs.
+            </p>
+          </div>
+          {[
+            ["Saved to Applied", metrics.velocity?.saved_to_applied_avg_days],
+            ["Applied to Interview", metrics.velocity?.applied_to_interview_avg_days],
+            ["Interview to Offer", metrics.velocity?.interview_to_offer_avg_days],
+            ["Response Time", metrics.velocity?.response_avg_days],
+          ].map(([label, value]) => (
+            <div
+              key={label}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "10px 12px",
+                borderRadius: "10px",
+                background: "color-mix(in srgb, var(--bg-card) 86%, var(--success) 14%)",
+              }}
+            >
+              <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{label}</div>
+              <div style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-strong)" }}>
+                {value ?? 0}d
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card" style={{ display: "grid", gap: "12px" }}>
+          <div>
+            <h2 style={{ marginBottom: "6px" }}>Average Time In Stage</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+              A quick look at where applications are spending the most time.
+            </p>
+          </div>
+          {Object.entries(metrics.velocity?.time_in_stage || {}).map(([stage, value]) => (
+            <div
+              key={stage}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "10px 12px",
+                borderBottom: "1px solid var(--border)",
+              }}
+            >
+              <div style={{ color: "var(--text-strong)", fontWeight: 600 }}>{stage}</div>
+              <div style={{ color: "var(--text-muted)" }}>{value} days</div>
+            </div>
+          ))}
+        </div>
       </div>
 
       <JobForm onJobCreated={() => setRefresh((prev) => !prev)} />
