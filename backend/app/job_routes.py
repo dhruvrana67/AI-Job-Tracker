@@ -4,10 +4,18 @@ from typing import List, Optional
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.api_utils import require_owned_record
 from app import config
+from app import ai_helpers
+from app.api_utils import require_owned_record
 from app.auth_utils import get_current_user
-from app.schemas import DashboardMetricsResponse, Job, JobPosting
+from app.document_library import serialize_document, utc_now_iso
+from app.schemas import (
+    CompanyResearchRequest,
+    CompanyResearchResponse,
+    DashboardMetricsResponse,
+    Job,
+    JobPosting,
+)
 
 router = APIRouter()
 
@@ -112,7 +120,97 @@ def _is_archived(job: dict) -> bool:
     return bool(job.get("is_archived"))
 
 
-def _build_dashboard_metrics(jobs: List[dict]) -> dict:
+def _parse_dt(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+
+    candidate = str(value).strip()
+    if not candidate:
+        return None
+
+    try:
+        if candidate.endswith("Z"):
+            candidate = candidate.replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(candidate)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+    except ValueError:
+        try:
+            parsed = datetime.strptime(candidate, "%Y-%m-%d")
+            return parsed.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+
+
+def _average_days(values: List[float]) -> float:
+    if not values:
+        return 0.0
+    return round(sum(values) / len(values), 1)
+
+
+def _job_stage_sequence(job: dict, job_events: List[dict]) -> List[tuple[str, datetime]]:
+    stage_events = [
+        event for event in job_events
+        if event.get("event_type") == "STAGE_CHANGE"
+    ]
+    stage_events = sorted(
+        stage_events,
+        key=lambda event: event.get("created_at") or "",
+    )
+
+    base_timestamp = (
+        _parse_dt(job.get("activity_date"))
+        or _parse_dt(job.get("created_at"))
+        or _parse_dt(job.get("updated_at"))
+        or datetime.now(timezone.utc)
+    )
+
+    if not stage_events:
+        current_stage = (job.get("stage") or "").strip()
+        return [(current_stage, base_timestamp)] if current_stage else []
+
+    sequence: List[tuple[str, datetime]] = []
+    first_old_stage = (stage_events[0].get("old_stage") or "").strip()
+    if first_old_stage:
+        sequence.append((first_old_stage, base_timestamp))
+
+    for event in stage_events:
+        stage = (event.get("new_stage") or "").strip()
+        if not stage:
+            continue
+        event_time = _parse_dt(event.get("created_at")) or base_timestamp
+        if not sequence or sequence[-1][0] != stage:
+            sequence.append((stage, event_time))
+
+    current_stage = (job.get("stage") or "").strip()
+    if current_stage and (not sequence or sequence[-1][0] != current_stage):
+        sequence.append(
+            (
+                current_stage,
+                _parse_dt(job.get("updated_at")) or datetime.now(timezone.utc),
+            )
+        )
+
+    return sequence
+
+
+def _build_stage_conversion(visited_stages: set[str]) -> dict:
+    saved_or_better = {"Saved", "Applied", "Interviewing", "Offer", "Rejected"}
+    applied_or_better = {"Applied", "Interviewing", "Offer", "Rejected"}
+    interviewed_or_better = {"Interviewing", "Offer", "Rejected"}
+
+    return {
+        "saved_to_applied_base": bool(visited_stages & saved_or_better),
+        "saved_to_applied_done": bool(visited_stages & applied_or_better),
+        "applied_to_interview_base": bool(visited_stages & applied_or_better),
+        "applied_to_interview_done": bool(visited_stages & interviewed_or_better),
+        "interview_to_offer_base": "Interviewing" in visited_stages or "Offer" in visited_stages,
+        "interview_to_offer_done": "Offer" in visited_stages,
+    }
+
+
+def _build_dashboard_metrics(jobs: List[dict], job_events: List[dict]) -> dict:
     archived_count = len([job for job in jobs if _is_archived(job)])
     jobs = [job for job in jobs if not _is_archived(job)]
     counts = {
@@ -157,6 +255,111 @@ def _build_dashboard_metrics(jobs: List[dict]) -> dict:
         else 0
     )
 
+    stage_events_by_job: dict[int, List[dict]] = {}
+    for event in job_events:
+        job_id = event.get("job_id")
+        if job_id is None:
+            continue
+        stage_events_by_job.setdefault(job_id, []).append(event)
+
+    conversion_counts = {
+        "saved_to_applied": {"completed": 0, "total": 0},
+        "applied_to_interview": {"completed": 0, "total": 0},
+        "interview_to_offer": {"completed": 0, "total": 0},
+    }
+    velocity_samples = {
+        "saved_to_applied": [],
+        "applied_to_interview": [],
+        "interview_to_offer": [],
+        "response_time": [],
+    }
+    time_in_stage_samples = {
+        "Saved": [],
+        "Applied": [],
+        "Interviewing": [],
+        "Offer": [],
+        "Rejected": [],
+    }
+
+    for job in jobs:
+        sequence = _job_stage_sequence(job, stage_events_by_job.get(job.get("id"), []))
+        visited_stages = {stage for stage, _ in sequence if stage}
+        conversion_flags = _build_stage_conversion(visited_stages)
+
+        if conversion_flags["saved_to_applied_base"]:
+            conversion_counts["saved_to_applied"]["total"] += 1
+        if conversion_flags["saved_to_applied_done"]:
+            conversion_counts["saved_to_applied"]["completed"] += 1
+
+        if conversion_flags["applied_to_interview_base"]:
+            conversion_counts["applied_to_interview"]["total"] += 1
+        if conversion_flags["applied_to_interview_done"]:
+            conversion_counts["applied_to_interview"]["completed"] += 1
+
+        if conversion_flags["interview_to_offer_base"]:
+            conversion_counts["interview_to_offer"]["total"] += 1
+        if conversion_flags["interview_to_offer_done"]:
+            conversion_counts["interview_to_offer"]["completed"] += 1
+
+        stage_first_seen: dict[str, datetime] = {}
+        for index, (stage, stage_started_at) in enumerate(sequence):
+            if stage and stage not in stage_first_seen:
+                stage_first_seen[stage] = stage_started_at
+
+            next_timestamp = (
+                sequence[index + 1][1]
+                if index + 1 < len(sequence)
+                else _parse_dt(job.get("updated_at")) or datetime.now(timezone.utc)
+            )
+            duration = max((next_timestamp - stage_started_at).total_seconds(), 0)
+            if stage in time_in_stage_samples:
+                time_in_stage_samples[stage].append(duration / 86400)
+
+        if "Saved" in stage_first_seen and "Applied" in stage_first_seen:
+            velocity_samples["saved_to_applied"].append(
+                (stage_first_seen["Applied"] - stage_first_seen["Saved"]).total_seconds() / 86400
+            )
+        if "Applied" in stage_first_seen and "Interviewing" in stage_first_seen:
+            velocity_samples["applied_to_interview"].append(
+                (
+                    stage_first_seen["Interviewing"] - stage_first_seen["Applied"]
+                ).total_seconds() / 86400
+            )
+        if "Interviewing" in stage_first_seen and "Offer" in stage_first_seen:
+            velocity_samples["interview_to_offer"].append(
+                (
+                    stage_first_seen["Offer"] - stage_first_seen["Interviewing"]
+                ).total_seconds() / 86400
+            )
+
+        response_start = _parse_dt(job.get("activity_date")) or stage_first_seen.get("Applied")
+        response_end = _parse_dt(job.get("response_date"))
+        if response_start and response_end:
+            velocity_samples["response_time"].append(
+                (response_end - response_start).total_seconds() / 86400
+            )
+
+    stage_conversion = {}
+    for key, value in conversion_counts.items():
+        total = value["total"]
+        completed = value["completed"]
+        stage_conversion[key] = {
+            "completed": completed,
+            "total": total,
+            "rate": round((completed / total) * 100) if total else 0,
+        }
+
+    velocity = {
+        "saved_to_applied_avg_days": _average_days(velocity_samples["saved_to_applied"]),
+        "applied_to_interview_avg_days": _average_days(velocity_samples["applied_to_interview"]),
+        "interview_to_offer_avg_days": _average_days(velocity_samples["interview_to_offer"]),
+        "response_avg_days": _average_days(velocity_samples["response_time"]),
+        "time_in_stage": {
+            stage: _average_days(samples)
+            for stage, samples in time_in_stage_samples.items()
+        },
+    }
+
     return {
         "stage_counts": counts,
         "response_tracking": {
@@ -165,7 +368,96 @@ def _build_dashboard_metrics(jobs: List[dict]) -> dict:
             "awaiting_response": len(awaiting_response),
             "response_rate": response_rate,
         },
+        "velocity": velocity,
+        "stage_conversion": stage_conversion,
+        "total_jobs": counts["total"],
+        "saved": counts["saved"],
+        "applied": counts["applied"],
+        "interviewing": counts["interviewing"],
+        "offers": counts["offers"],
+        "rejected": counts["rejected"],
+        "responded": len(responded_jobs),
+        "response_rate": response_rate,
     }
+
+
+def _build_local_company_research(job: dict, prompt_context: str) -> str:
+    company = (job.get("company") or "the company").strip()
+    title = (job.get("title") or "the role").strip()
+    location = (job.get("location") or "the listed location").strip()
+    details = (job.get("job_details") or "").strip()
+    requirements = (job.get("job_requirements") or "").strip()
+    context = prompt_context.strip() or "No extra context was provided."
+
+    bullets = [
+        f"Role target: {title} at {company} in {location}.",
+        (
+            "Signals to validate: business model, current priorities, team "
+            "structure, and how this role contributes to delivery."
+        ),
+        f"User context to keep in mind: {context}",
+    ]
+    if details:
+        bullets.append(f"Posting summary: {details[:280]}")
+    if requirements:
+        bullets.append(f"Requirements worth mapping to experience: {requirements[:280]}")
+
+    questions = [
+        f"What problems is {company} likely hiring this {title} to solve in the next 6-12 months?",
+        "Which skills from the posting look mission-critical versus nice-to-have?",
+        "What examples from past work best show ownership, pace, and collaboration?",
+        "Which thoughtful questions would show preparation during the interview?",
+    ]
+
+    talking_points = [
+        "Connect one prior project to the job's main responsibilities.",
+        "Show how you learn new tools quickly when requirements shift.",
+        "Highlight ownership, follow-through, and communication under deadlines.",
+    ]
+
+    lines = [
+        "Company Research Notes",
+        "",
+        "Snapshot",
+    ]
+    lines.extend(f"- {bullet}" for bullet in bullets)
+    lines.extend(
+        [
+            "",
+            "Interview Talking Points",
+        ]
+    )
+    lines.extend(f"- {point}" for point in talking_points)
+    lines.extend(
+        [
+            "",
+            "Questions To Investigate",
+        ]
+    )
+    lines.extend(f"- {question}" for question in questions)
+    return "\n".join(lines)
+
+
+def _generate_company_research_notes(job: dict, prompt_context: str) -> str:
+    prompt = (
+        "Create concise company research notes for an interview candidate.\n"
+        "Return plain text only.\n"
+        "Use sections titled Snapshot, Interview Talking Points, and Questions To Investigate.\n"
+        "Do not invent factual claims that are not grounded in the prompt.\n\n"
+        f"Company: {job.get('company', '')}\n"
+        f"Role: {job.get('title', '')}\n"
+        f"Location: {job.get('location', '')}\n"
+        f"Job details: {(job.get('job_details') or '').strip()}\n"
+        f"Requirements: {(job.get('job_requirements') or '').strip()}\n"
+        f"Candidate focus: {prompt_context.strip() or 'General interview preparation.'}"
+    )
+    try:
+        generated = ai_helpers._generate_text_with_gemini(prompt)
+        if generated.strip() and len(generated.strip()) >= 120:
+            return generated.strip()
+    except HTTPException:
+        pass
+    return _build_local_company_research(job, prompt_context)
 
 
 def _fetch_source(url: str, source: str) -> List[JobPosting]:
@@ -289,6 +581,8 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data["is_archived"] = False
     data["archived_at"] = ""
     data["user_email"] = current_user
+    data["created_at"] = utc_now_iso()
+    data["updated_at"] = data["created_at"]
     data = _normalize_response_tracking(data)
 
     result = config.supabase.table("jobs").insert(data).execute()
@@ -337,6 +631,7 @@ def update_job(
         data["is_archived"] = bool(old_job_data.get("is_archived"))
     if data.get("archived_at") is None:
         data["archived_at"] = old_job_data.get("archived_at") or ""
+    data["updated_at"] = utc_now_iso()
     data = _normalize_response_tracking(data)
 
     # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
@@ -437,7 +732,8 @@ def _update_job_archive_status(
 
     payload = {
         "is_archived": is_archived,
-        "archived_at": datetime.now(timezone.utc).isoformat() if is_archived else "",
+        "archived_at": utc_now_iso() if is_archived else "",
+        "updated_at": utc_now_iso(),
     }
     update_result = (
         config.supabase.table("jobs")
@@ -486,34 +782,90 @@ def delete_job(job_id: int, current_user: str = Depends(get_current_user)):
         .eq("job_id", job_id)
         .execute()
     )
-    (
+    user_documents = (
         config.supabase.table("documents")
-        .delete()
+        .select("*")
         .eq("user_email", current_user)
-        .eq("tracked_job_id", job_id)
         .execute()
+        .data
+        or []
     )
-    (
-        config.supabase.table("documents")
-        .delete()
-        .eq("user_email", current_user)
-        .eq("job_id", job_id)
-        .execute()
-    )
+    for raw_document in user_documents:
+        document = serialize_document(raw_document)
+        if job_id not in (document.get("linked_job_ids") or []):
+            continue
+
+        linked_job_ids = [
+            linked_id
+            for linked_id in (document.get("linked_job_ids") or [])
+            if linked_id != job_id
+        ]
+        (
+            config.supabase.table("documents")
+            .update(
+                {
+                    "linked_job_ids": linked_job_ids,
+                    "tracked_job_id": linked_job_ids[0] if linked_job_ids else None,
+                    "job_id": linked_job_ids[0] if linked_job_ids else None,
+                    "updated_at": utc_now_iso(),
+                }
+            )
+            .eq("id", document["id"])
+            .execute()
+        )
     config.supabase.table("jobs").delete().eq("id", job_id).execute()
     return {"message": "Job deleted successfully"}
 
 
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
 def get_dashboard_metrics(current_user: str = Depends(get_current_user)):
-    result = (
+    jobs_result = (
         config.supabase.table("jobs")
-        .select("stage, response_status, response_date, is_archived")
+        .select("*")
         .eq("user_email", current_user)
         .execute()
     )
-    jobs = result.data or []
-    return _build_dashboard_metrics(jobs)
+    jobs = jobs_result.data or []
+    job_events = (
+        config.supabase.table("job_events")
+        .select("*")
+        .execute()
+        .data
+        or []
+    )
+    return _build_dashboard_metrics(jobs, job_events)
+
+
+@router.post("/jobs/{job_id}/company-research", response_model=CompanyResearchResponse)
+def generate_company_research(
+    job_id: int,
+    payload: CompanyResearchRequest,
+    current_user: str = Depends(get_current_user),
+):
+    job = require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+    )
+    notes = _generate_company_research_notes(job, payload.prompt_context)
+    update_payload = {
+        "company_research_prompt": payload.prompt_context.strip(),
+        "company_research_notes": notes,
+        "updated_at": utc_now_iso(),
+    }
+    result = (
+        config.supabase.table("jobs")
+        .update(update_payload)
+        .eq("id", job_id)
+        .execute()
+    )
+    saved_job = result.data[0] if result.data else {**job, **update_payload}
+    return CompanyResearchResponse(
+        message="Company research notes generated successfully.",
+        notes=notes,
+        job=saved_job,
+    )
 
 
 @router.get("/jobs/{job_id}/events")

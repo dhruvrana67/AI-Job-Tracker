@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
 
@@ -13,23 +13,110 @@ const defaultForm = {
   job_details: "",
   job_requirements: "",
   contact_notes: "",
-
   response_status: "Not tracked",
   response_date: "",
-
   interview_round: "",
   interview_type: "",
   interview_date: "",
   interviewer_name: "",
   interview_location: "",
   interview_notes: "",
-
+  company_research_prompt: "",
+  company_research_notes: "",
+  interview_prep_notes: "",
+  interview_story_bank: "",
+  interview_questions_to_ask: "",
   follow_up_status: "Not tracked",
   follow_up_date: "",
   follow_up_notes: "",
   reminder_status: "Not tracked",
   reminder_date: "",
 };
+
+function formatDateTime(value) {
+  if (!value) {
+    return "";
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+
+  return parsed.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function triggerDownload(downloadUrl, fileName) {
+  const anchor = document.createElement("a");
+  anchor.href = downloadUrl;
+  anchor.download = fileName || "";
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+function getEventLabel(event) {
+  if (event.event_type === "STAGE_CHANGE" || (!event.event_type && event.new_stage)) {
+    return {
+      title: `Moved to ${event.new_stage}`,
+      subtitle: `${formatDateTime(event.created_at)} • From ${event.old_stage || "None"}`,
+    };
+  }
+
+  if (event.event_type === "RESPONSE_STATUS") {
+    return {
+      title: `Response status updated to ${event.new_stage || "Not tracked"}`,
+      subtitle: `${formatDateTime(event.created_at)} • From ${event.old_stage || "Not tracked"}`,
+    };
+  }
+
+  if (event.event_type === "INTERVIEW_SCHEDULED") {
+    return {
+      title: "Interview scheduled",
+      subtitle: `${formatDateTime(event.created_at)} • ${event.new_stage || "Date updated"}`,
+    };
+  }
+
+  if (event.event_type === "FOLLOW_UP_STATUS") {
+    return {
+      title: `Follow-up status updated to ${event.new_stage || "Not tracked"}`,
+      subtitle: `${formatDateTime(event.created_at)} • From ${event.old_stage || "Not tracked"}`,
+    };
+  }
+
+  if (event.event_type === "REMINDER_STATUS") {
+    return {
+      title: `Reminder status updated to ${event.new_stage || "Not tracked"}`,
+      subtitle: `${formatDateTime(event.created_at)} • From ${event.old_stage || "Not tracked"}`,
+    };
+  }
+
+  if (event.event_type === "ARCHIVED") {
+    return {
+      title: "Job archived",
+      subtitle: formatDateTime(event.created_at),
+    };
+  }
+
+  if (event.event_type === "RESTORED") {
+    return {
+      title: "Job restored",
+      subtitle: formatDateTime(event.created_at),
+    };
+  }
+
+  return {
+    title: "Update recorded",
+    subtitle: formatDateTime(event.created_at),
+  };
+}
 
 export default function JobDetail() {
   const { id } = useParams();
@@ -38,10 +125,16 @@ export default function JobDetail() {
 
   const [form, setForm] = useState(defaultForm);
   const [events, setEvents] = useState([]);
+  const [linkedDocuments, setLinkedDocuments] = useState([]);
+  const [libraryDocuments, setLibraryDocuments] = useState([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState("");
+  const [selectedVersions, setSelectedVersions] = useState({});
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isGeneratingResearch, setIsGeneratingResearch] = useState(false);
+  const [isLinkingDocument, setIsLinkingDocument] = useState(false);
 
   const normalizeJob = (jobData) => ({
     ...defaultForm,
@@ -49,74 +142,36 @@ export default function JobDetail() {
     response_status: jobData?.response_status || "Not tracked",
     follow_up_status: jobData?.follow_up_status || "Not tracked",
     reminder_status: jobData?.reminder_status || "Not tracked",
+    company_research_prompt: jobData?.company_research_prompt || "",
+    company_research_notes: jobData?.company_research_notes || "",
+    interview_prep_notes: jobData?.interview_prep_notes || "",
+    interview_story_bank: jobData?.interview_story_bank || "",
+    interview_questions_to_ask: jobData?.interview_questions_to_ask || "",
   });
 
-  const formatDateTime = (isoStr) => {
-    if (!isoStr) return "";
-    const date = new Date(isoStr);
-    return date.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const getEventLabel = (ev) => {
-    if (ev.event_type === "STAGE_CHANGE" || (!ev.event_type && ev.new_stage)) {
-      return {
-        title: `Moved to ${ev.new_stage}`,
-        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "None"}`,
-      };
-    }
-
-    if (ev.event_type === "RESPONSE_STATUS") {
-      return {
-        title: `Response status updated to ${ev.new_stage || "Not tracked"}`,
-        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
-      };
-    }
-
-    if (ev.event_type === "INTERVIEW_SCHEDULED") {
-      return {
-        title: "Interview scheduled",
-        subtitle: `${formatDateTime(ev.created_at)} • ${ev.new_stage || "Date updated"}`,
-      };
-    }
-
-    if (ev.event_type === "FOLLOW_UP_STATUS") {
-      return {
-        title: `Follow-up status updated to ${ev.new_stage || "Not tracked"}`,
-        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
-      };
-    }
-
-    if (ev.event_type === "REMINDER_STATUS") {
-      return {
-        title: `Reminder status updated to ${ev.new_stage || "Not tracked"}`,
-        subtitle: `${formatDateTime(ev.created_at)} • From ${ev.old_stage || "Not tracked"}`,
-      };
-    }
-
-    return {
-      title: "Update recorded",
-      subtitle: formatDateTime(ev.created_at),
-    };
-  };
-
   const fetchJobData = useCallback(async (signal) => {
-    if (!id || !token) return;
+    if (!id || !token) {
+      return;
+    }
 
     setIsLoading(true);
     setError("");
 
     try {
-      const [jobRes, eventRes] = await Promise.all([
+      const [jobRes, eventRes, linkedDocsRes, libraryDocsRes] = await Promise.all([
         fetch(`${API_BASE}/jobs/${id}`, {
           headers: { Authorization: `Bearer ${token}` },
           signal,
         }),
         fetch(`${API_BASE}/jobs/${id}/events`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        }),
+        fetch(`${API_BASE}/documents?job_id=${id}&include_archived=true`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        }),
+        fetch(`${API_BASE}/documents`, {
           headers: { Authorization: `Bearer ${token}` },
           signal,
         }),
@@ -129,7 +184,6 @@ export default function JobDetail() {
       }
 
       const jobData = await jobRes.json();
-
       if (jobRes.ok) {
         setForm(normalizeJob(jobData));
       } else {
@@ -137,8 +191,22 @@ export default function JobDetail() {
       }
 
       if (eventRes.ok) {
-        const eventData = await eventRes.json();
-        setEvents(eventData);
+        setEvents(await eventRes.json());
+      }
+
+      if (linkedDocsRes.ok) {
+        const linkedDocs = await linkedDocsRes.json();
+        setLinkedDocuments(Array.isArray(linkedDocs) ? linkedDocs : []);
+      }
+
+      if (libraryDocsRes.ok) {
+        const docs = await libraryDocsRes.json();
+        const normalizedDocs = Array.isArray(docs) ? docs : [];
+        setLibraryDocuments(normalizedDocs);
+        const firstUnlinked = normalizedDocs.find(
+          (document) => !(document.linked_job_ids || []).includes(Number(id))
+        );
+        setSelectedDocumentId((current) => current || String(firstUnlinked?.id || ""));
       }
     } catch (err) {
       if (err.name === "AbortError") {
@@ -158,70 +226,76 @@ export default function JobDetail() {
     return () => controller.abort();
   }, [fetchJobData]);
 
-  const handleChange = (e) => {
+  useEffect(() => {
+    setSelectedVersions((current) => {
+      const next = { ...current };
+      linkedDocuments.forEach((document) => {
+        if (!next[document.id]) {
+          next[document.id] = document.current_version_id || "";
+        }
+      });
+      return next;
+    });
+  }, [linkedDocuments]);
+
+  const availableDocuments = useMemo(
+    () => libraryDocuments.filter((document) => !(document.linked_job_ids || []).includes(Number(id))),
+    [libraryDocuments, id]
+  );
+
+  const handleChange = (event) => {
     setSaved(false);
     setForm((prev) => ({
       ...prev,
-      [e.target.name]: e.target.value,
+      [event.target.name]: event.target.value,
     }));
   };
 
-  const handleStageChange = async (e) => {
-    const newStage = e.target.value;
-    const updatedForm = { ...form, stage: newStage };
-    setForm(updatedForm);
+  const saveJob = async (payload) => {
+    const response = await fetch(`${API_BASE}/jobs/${id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.detail || "Failed to save changes");
+    }
+
+    setSaved(true);
+    fetchJobData();
+    setTimeout(() => setSaved(false), 3000);
+  };
+
+  const handleStageChange = async (event) => {
+    const nextForm = { ...form, stage: event.target.value };
+    setForm(nextForm);
 
     try {
-      const res = await fetch(`${API_BASE}/jobs/${id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(updatedForm),
-      });
-
-      if (res.ok) {
-        setSaved(true);
-        fetchJobData();
-        setTimeout(() => setSaved(false), 3000);
-      }
+      await saveJob(nextForm);
     } catch (err) {
       setError(err.message);
     }
   };
 
-  const handleSubmit = async (e) => {
-    if (e?.preventDefault) e.preventDefault();
+  const handleSubmit = async (event) => {
+    if (event?.preventDefault) {
+      event.preventDefault();
+    }
 
     try {
-      const res = await fetch(`${API_BASE}/jobs/${id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(form),
-      });
-
-      if (res.ok) {
-        setSaved(true);
-        fetchJobData();
-        setTimeout(() => setSaved(false), 3000);
-      } else {
-        const data = await res.json();
-        setError(data.detail || "Failed to save changes");
-      }
+      await saveJob(form);
     } catch (err) {
       setError(err.message);
     }
   };
 
   const handleDelete = async () => {
-    const confirmed = window.confirm(
-      `Delete ${form.title} at ${form.company}? This cannot be undone.`
-    );
-
+    const confirmed = window.confirm(`Delete ${form.title} at ${form.company}? This cannot be undone.`);
     if (!confirmed) {
       return;
     }
@@ -230,21 +304,134 @@ export default function JobDetail() {
     setError("");
 
     try {
-      const res = await fetch(`${API_BASE}/jobs/${id}`, {
+      const response = await fetch(`${API_BASE}/jobs/${id}`, {
         method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
 
-      if (!res.ok) {
-        const data = await res.json();
+      if (!response.ok) {
+        const data = await response.json();
         throw new Error(data.detail || "Failed to delete job");
       }
 
       navigate("/");
     } catch (err) {
       setIsDeleting(false);
+      setError(err.message);
+    }
+  };
+
+  const handleGenerateResearch = async () => {
+    setIsGeneratingResearch(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API_BASE}/jobs/${id}/company-research`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ prompt_context: form.company_research_prompt || "" }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not generate company research.");
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        company_research_prompt: prev.company_research_prompt,
+        company_research_notes: data.notes || prev.company_research_notes,
+      }));
+      setSaved(true);
+      fetchJobData();
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsGeneratingResearch(false);
+    }
+  };
+
+  const handleDocumentVersionChange = (documentId, versionId) => {
+    setSelectedVersions((current) => ({ ...current, [documentId]: versionId }));
+  };
+
+  const handleDownloadDocument = async (documentId, versionId) => {
+    setError("");
+    try {
+      const params = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+      const response = await fetch(`${API_BASE}/documents/${documentId}/download${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not download this document version.");
+      }
+
+      triggerDownload(data.download_url, data.file_name);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleLinkDocument = async () => {
+    if (!selectedDocumentId) {
+      return;
+    }
+
+    setIsLinkingDocument(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API_BASE}/documents/${selectedDocumentId}/link`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ job_id: Number(id) }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not link the selected document.");
+      }
+
+      const nextAvailable = availableDocuments.find((document) => document.id !== Number(selectedDocumentId));
+      setSelectedDocumentId(nextAvailable ? String(nextAvailable.id) : "");
+      fetchJobData();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLinkingDocument(false);
+    }
+  };
+
+  const handleUnlinkDocument = async (documentId) => {
+    setError("");
+    try {
+      const response = await fetch(`${API_BASE}/documents/${documentId}/unlink`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ job_id: Number(id) }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not unlink this document.");
+      }
+
+      fetchJobData();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
       setError(err.message);
     }
   };
@@ -258,43 +445,36 @@ export default function JobDetail() {
   }
 
   return (
-    <div className="page" style={{ maxWidth: "1000px", margin: "0 auto" }}>
+    <div className="page" style={{ maxWidth: "1180px", margin: "0 auto" }}>
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           marginBottom: "20px",
+          gap: "16px",
+          flexWrap: "wrap",
         }}
       >
         <button type="button" className="btn-secondary" onClick={() => navigate("/")}>
           &larr; Back
         </button>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
-          {saved && (
-            <span
-              role="status"
-              style={{
-                color: "var(--success)",
-                fontSize: "0.9rem",
-                fontWeight: "bold",
-              }}
-            >
+        <div style={{ display: "flex", alignItems: "center", gap: "15px", flexWrap: "wrap" }}>
+          {saved ? (
+            <span role="status" style={{ color: "var(--success)", fontSize: "0.9rem", fontWeight: "bold" }}>
               Changes Saved!
             </span>
-          )}
+          ) : null}
 
-          {error && (
+          {error ? (
             <span role="alert" style={{ color: "var(--danger)", fontSize: "0.9rem" }}>
               {error}
             </span>
-          )}
+          ) : null}
 
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>
-              Stage:
-            </label>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <label style={{ fontWeight: "bold", color: "var(--text-muted)" }}>Stage:</label>
             <select
               value={form.stage || "Saved"}
               onChange={handleStageChange}
@@ -307,12 +487,7 @@ export default function JobDetail() {
               <option value="Offer">Offer</option>
               <option value="Rejected">Rejected</option>
             </select>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={handleDelete}
-              disabled={isDeleting}
-            >
+            <button type="button" className="btn-secondary" onClick={handleDelete} disabled={isDeleting}>
               {isDeleting ? "Deleting..." : "Delete Job"}
             </button>
           </div>
@@ -326,16 +501,14 @@ export default function JobDetail() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: "minmax(0, 1.2fr) minmax(320px, 0.8fr)",
           gap: "24px",
           marginTop: "24px",
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
-              Overview
-            </h2>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Overview</h2>
             <div className="form-group">
               <label>Job Title</label>
               <input name="title" value={form.title || ""} onChange={handleChange} />
@@ -346,81 +519,41 @@ export default function JobDetail() {
               <label>Location</label>
               <input name="location" value={form.location || ""} onChange={handleChange} />
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                }}
-              >
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label>Activity Date</label>
-                  <input
-                    name="activity_date"
-                    type="date"
-                    value={form.activity_date || ""}
-                    onChange={handleChange}
-                  />
+                  <input name="activity_date" type="date" value={form.activity_date || ""} onChange={handleChange} />
                 </div>
-
                 <div>
                   <label>Deadline</label>
-                  <input
-                    name="deadline"
-                    type="date"
-                    value={form.deadline || ""}
-                    onChange={handleChange}
-                  />
+                  <input name="deadline" type="date" value={form.deadline || ""} onChange={handleChange} />
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                }}
-              >
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label>Response Status</label>
-                  <select
-                    name="response_status"
-                    value={form.response_status || "Not tracked"}
-                    onChange={handleChange}
-                  >
+                  <select name="response_status" value={form.response_status || "Not tracked"} onChange={handleChange}>
                     <option value="Not tracked">Not tracked</option>
                     <option value="Awaiting Response">Awaiting Response</option>
                     <option value="Responded">Responded</option>
                     <option value="No Response">No Response</option>
                   </select>
                 </div>
-
                 <div>
                   <label>Response Date</label>
-                  <input
-                    name="response_date"
-                    type="date"
-                    value={form.response_date || ""}
-                    onChange={handleChange}
-                  />
+                  <input name="response_date" type="date" value={form.response_date || ""} onChange={handleChange} />
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: "100%", marginTop: "15px" }}
-                onClick={handleSubmit}
-              >
+              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
                 Save Overview
               </button>
             </div>
           </div>
 
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
-              Job Overview
-            </h2>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Job Overview</h2>
             <div className="form-group">
               <label>Details</label>
               <textarea
@@ -440,29 +573,47 @@ export default function JobDetail() {
                 onChange={handleChange}
               />
 
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: "100%", marginTop: "15px" }}
-                onClick={handleSubmit}
-              >
+              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
                 Save Job Overview
               </button>
             </div>
           </div>
 
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
-              Interview Tracking
-            </h2>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Company Research</h2>
             <div className="form-group">
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                }}
-              >
+              <label>Research Focus</label>
+              <textarea
+                name="company_research_prompt"
+                rows="4"
+                placeholder="Add context like the team you care about, what you want to understand, or questions you want the notes to answer."
+                value={form.company_research_prompt || ""}
+                onChange={handleChange}
+              />
+
+              <button type="button" className="btn-secondary" onClick={handleGenerateResearch} disabled={isGeneratingResearch}>
+                {isGeneratingResearch ? "Generating..." : "Generate Research Notes"}
+              </button>
+
+              <label>Research Notes</label>
+              <textarea
+                name="company_research_notes"
+                rows="10"
+                placeholder="Generated research notes and manual notes will live here."
+                value={form.company_research_notes || ""}
+                onChange={handleChange}
+              />
+
+              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
+                Save Research Notes
+              </button>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Interview Tracking</h2>
+            <div className="form-group">
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label>Interview Round</label>
                   <input
@@ -472,14 +623,9 @@ export default function JobDetail() {
                     onChange={handleChange}
                   />
                 </div>
-
                 <div>
                   <label>Interview Type</label>
-                  <select
-                    name="interview_type"
-                    value={form.interview_type || ""}
-                    onChange={handleChange}
-                  >
+                  <select name="interview_type" value={form.interview_type || ""} onChange={handleChange}>
                     <option value="">Select type</option>
                     <option value="Recruiter Screen">Recruiter Screen</option>
                     <option value="Phone Screen">Phone Screen</option>
@@ -491,23 +637,11 @@ export default function JobDetail() {
                 </div>
               </div>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                }}
-              >
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label>Interview Date</label>
-                  <input
-                    name="interview_date"
-                    type="date"
-                    value={form.interview_date || ""}
-                    onChange={handleChange}
-                  />
+                  <input name="interview_date" type="date" value={form.interview_date || ""} onChange={handleChange} />
                 </div>
-
                 <div>
                   <label>Interviewer Name</label>
                   <input
@@ -536,51 +670,64 @@ export default function JobDetail() {
                 onChange={handleChange}
               />
 
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: "100%", marginTop: "15px" }}
-                onClick={handleSubmit}
-              >
+              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
                 Save Interview Tracking
               </button>
             </div>
           </div>
 
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
-              Follow-Up & Reminder Tracking
-            </h2>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Interview Prep</h2>
             <div className="form-group">
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                }}
-              >
+              <label>Prep Strategy</label>
+              <textarea
+                name="interview_prep_notes"
+                rows="4"
+                placeholder="What themes should you emphasize? Which role risks should you address?"
+                value={form.interview_prep_notes || ""}
+                onChange={handleChange}
+              />
+
+              <label>Story Bank</label>
+              <textarea
+                name="interview_story_bank"
+                rows="4"
+                placeholder="Add STAR stories, wins, recovery moments, and examples of ownership."
+                value={form.interview_story_bank || ""}
+                onChange={handleChange}
+              />
+
+              <label>Questions To Ask</label>
+              <textarea
+                name="interview_questions_to_ask"
+                rows="4"
+                placeholder="Capture smart questions for recruiters, managers, or interview loops."
+                value={form.interview_questions_to_ask || ""}
+                onChange={handleChange}
+              />
+
+              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
+                Save Interview Prep
+              </button>
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Follow-Up & Reminder Tracking</h2>
+            <div className="form-group">
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label>Follow-Up Status</label>
-                  <select
-                    name="follow_up_status"
-                    value={form.follow_up_status || "Not tracked"}
-                    onChange={handleChange}
-                  >
+                  <select name="follow_up_status" value={form.follow_up_status || "Not tracked"} onChange={handleChange}>
                     <option value="Not tracked">Not tracked</option>
                     <option value="Planned">Planned</option>
                     <option value="Sent">Sent</option>
                     <option value="Completed">Completed</option>
                   </select>
                 </div>
-
                 <div>
                   <label>Follow-Up Date</label>
-                  <input
-                    name="follow_up_date"
-                    type="date"
-                    value={form.follow_up_date || ""}
-                    onChange={handleChange}
-                  />
+                  <input name="follow_up_date" type="date" value={form.follow_up_date || ""} onChange={handleChange} />
                 </div>
               </div>
 
@@ -593,44 +740,23 @@ export default function JobDetail() {
                 onChange={handleChange}
               />
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "12px",
-                }}
-              >
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label>Reminder Status</label>
-                  <select
-                    name="reminder_status"
-                    value={form.reminder_status || "Not tracked"}
-                    onChange={handleChange}
-                  >
+                  <select name="reminder_status" value={form.reminder_status || "Not tracked"} onChange={handleChange}>
                     <option value="Not tracked">Not tracked</option>
                     <option value="Scheduled">Scheduled</option>
                     <option value="Snoozed">Snoozed</option>
                     <option value="Completed">Completed</option>
                   </select>
                 </div>
-
                 <div>
                   <label>Reminder Date</label>
-                  <input
-                    name="reminder_date"
-                    type="date"
-                    value={form.reminder_date || ""}
-                    onChange={handleChange}
-                  />
+                  <input name="reminder_date" type="date" value={form.reminder_date || ""} onChange={handleChange} />
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: "100%", marginTop: "15px" }}
-                onClick={handleSubmit}
-              >
+              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
                 Save Follow-Up & Reminder Tracking
               </button>
             </div>
@@ -639,28 +765,100 @@ export default function JobDetail() {
 
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
-              Activity Timeline
-            </h2>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Linked Library Documents</h2>
+            <div style={{ display: "grid", gap: "12px" }}>
+              <label>
+                Link An Existing Document
+                <select value={selectedDocumentId} onChange={(event) => setSelectedDocumentId(event.target.value)}>
+                  <option value="">Choose a document from your library</option>
+                  {availableDocuments.map((document) => (
+                    <option key={document.id} value={document.id}>
+                      {document.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <div
-              style={{
-                maxHeight: "420px",
-                overflowY: "auto",
-                paddingRight: "10px",
-              }}
-            >
-              {events.length === 0 ? (
-                <p style={{ color: "var(--text-muted)", fontSize: "0.9em" }}>
-                  No history recorded yet.
+              <button type="button" className="btn-secondary" onClick={handleLinkDocument} disabled={!selectedDocumentId || isLinkingDocument}>
+                {isLinkingDocument ? "Linking..." : "Link Selected Document"}
+              </button>
+
+              {linkedDocuments.length === 0 ? (
+                <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+                  No documents linked to this job yet.
                 </p>
               ) : (
-                events.map((ev) => {
-                  const label = getEventLabel(ev);
+                linkedDocuments.map((document) => {
+                  const versions = [...(document.versions || [])].sort(
+                    (a, b) => (b.version_number || 0) - (a.version_number || 0)
+                  );
+                  const selectedVersion =
+                    versions.find((version) => version.id === selectedVersions[document.id]) ||
+                    document.current_version ||
+                    versions[0];
 
                   return (
                     <div
-                      key={ev.id}
+                      key={document.id}
+                      style={{
+                        padding: "12px",
+                        border: "1px solid var(--border)",
+                        borderRadius: "12px",
+                        display: "grid",
+                        gap: "10px",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
+                        <div>
+                          <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{document.title}</div>
+                          <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                            {document.document_type} • {document.status} • {document.version_count} version{document.version_count === 1 ? "" : "s"}
+                          </div>
+                        </div>
+                        <button type="button" className="btn-secondary" onClick={() => handleUnlinkDocument(document.id)}>
+                          Unlink
+                        </button>
+                      </div>
+
+                      <label>
+                        Version
+                        <select
+                          value={selectedVersion?.id || ""}
+                          onChange={(event) => handleDocumentVersionChange(document.id, event.target.value)}
+                        >
+                          {versions.map((version) => (
+                            <option key={version.id} value={version.id}>
+                              {`v${version.version_number} • ${formatDateTime(version.created_at)}`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                        {selectedVersion?.notes || "No note saved for this version."}
+                      </div>
+
+                      <button type="button" onClick={() => handleDownloadDocument(document.id, selectedVersion?.id)}>
+                        Download Selected Version
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Activity Timeline</h2>
+            <div style={{ maxHeight: "420px", overflowY: "auto", paddingRight: "10px" }}>
+              {events.length === 0 ? (
+                <p style={{ color: "var(--text-muted)", fontSize: "0.9em" }}>No history recorded yet.</p>
+              ) : (
+                events.map((event) => {
+                  const label = getEventLabel(event);
+                  return (
+                    <div
+                      key={event.id}
                       style={{
                         padding: "10px 0",
                         borderLeft: "2px solid var(--accent)",
@@ -679,20 +877,10 @@ export default function JobDetail() {
                           left: "-6px",
                           top: "15px",
                         }}
-                      ></div>
+                      />
 
-                      <div style={{ fontSize: "0.85em", fontWeight: "bold" }}>
-                        {label.title}
-                      </div>
-
-                      <div
-                        style={{
-                          fontSize: "0.75em",
-                          color: "var(--text-muted)",
-                        }}
-                      >
-                        {label.subtitle}
-                      </div>
+                      <div style={{ fontSize: "0.85em", fontWeight: "bold" }}>{label.title}</div>
+                      <div style={{ fontSize: "0.75em", color: "var(--text-muted)" }}>{label.subtitle}</div>
                     </div>
                   );
                 })
@@ -701,22 +889,9 @@ export default function JobDetail() {
           </div>
 
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>
-              Contact Notes
-            </h2>
-            <textarea
-              name="contact_notes"
-              value={form.contact_notes || ""}
-              onChange={handleChange}
-              rows="5"
-              style={{ width: "100%" }}
-            />
-            <button
-              type="button"
-              className="btn-primary"
-              style={{ width: "100%", marginTop: "15px" }}
-              onClick={handleSubmit}
-            >
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Contact Notes</h2>
+            <textarea name="contact_notes" value={form.contact_notes || ""} onChange={handleChange} rows="6" style={{ width: "100%" }} />
+            <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
               Save Contact Notes
             </button>
           </div>

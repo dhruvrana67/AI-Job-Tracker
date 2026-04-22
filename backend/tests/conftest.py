@@ -1,4 +1,5 @@
 import pytest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 
@@ -75,6 +76,8 @@ class FakeQuery:
         return rows
 
     def execute(self):
+        timestamp = datetime.now(timezone.utc).isoformat()
+
         if self._op == "select":
             rows = self._matching()
             if self._selected_columns is None:
@@ -86,6 +89,8 @@ class FakeQuery:
 
         if self._op == "insert":
             data = dict(self._data)
+            data.setdefault("created_at", timestamp)
+            data.setdefault("updated_at", data["created_at"])
             if self._table == "jobs":
                 self._job_counter[0] += 1
                 data["id"] = self._job_counter[0]
@@ -109,6 +114,8 @@ class FakeQuery:
         if self._op == "update":
             updated = []
             for row in self._matching():
+                if self._table in {"jobs", "documents"} and "updated_at" not in self._data:
+                    row["updated_at"] = timestamp
                 row.update(self._data)
                 updated.append(row)
             return FakeResult(updated)

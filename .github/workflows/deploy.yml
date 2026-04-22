@@ -1,0 +1,79 @@
+name: Production Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deployment-config-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deployment configuration
+        env:
+          DEPLOY_BACKEND_WEBHOOK: ${{ secrets.DEPLOY_BACKEND_WEBHOOK }}
+          DEPLOY_FRONTEND_WEBHOOK: ${{ secrets.DEPLOY_FRONTEND_WEBHOOK }}
+          BACKEND_HEALTHCHECK_URL: ${{ secrets.BACKEND_HEALTHCHECK_URL }}
+          FRONTEND_HEALTHCHECK_URL: ${{ secrets.FRONTEND_HEALTHCHECK_URL }}
+        run: |
+          missing=0
+          for name in DEPLOY_BACKEND_WEBHOOK DEPLOY_FRONTEND_WEBHOOK BACKEND_HEALTHCHECK_URL FRONTEND_HEALTHCHECK_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::warning::$name is not configured yet."
+              missing=1
+            fi
+          done
+          if [ "$missing" -eq 1 ]; then
+            echo "Deployment secrets are missing. See docs/deployment.md before enabling production deploys."
+          fi
+
+  deploy-backend:
+    needs: deployment-config-check
+    if: ${{ secrets.DEPLOY_BACKEND_WEBHOOK != '' && secrets.BACKEND_HEALTHCHECK_URL != '' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger backend deployment
+        run: curl --fail --show-error --silent -X POST "$DEPLOY_BACKEND_WEBHOOK"
+        env:
+          DEPLOY_BACKEND_WEBHOOK: ${{ secrets.DEPLOY_BACKEND_WEBHOOK }}
+
+      - name: Wait for backend health check
+        env:
+          BACKEND_HEALTHCHECK_URL: ${{ secrets.BACKEND_HEALTHCHECK_URL }}
+        run: |
+          for attempt in $(seq 1 20); do
+            if curl --fail --show-error --silent "$BACKEND_HEALTHCHECK_URL"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Backend health check failed."
+          exit 1
+
+  deploy-frontend:
+    needs: deploy-backend
+    if: ${{ secrets.DEPLOY_FRONTEND_WEBHOOK != '' && secrets.FRONTEND_HEALTHCHECK_URL != '' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger frontend deployment
+        run: curl --fail --show-error --silent -X POST "$DEPLOY_FRONTEND_WEBHOOK"
+        env:
+          DEPLOY_FRONTEND_WEBHOOK: ${{ secrets.DEPLOY_FRONTEND_WEBHOOK }}
+
+      - name: Wait for frontend health check
+        env:
+          FRONTEND_HEALTHCHECK_URL: ${{ secrets.FRONTEND_HEALTHCHECK_URL }}
+        run: |
+          for attempt in $(seq 1 20); do
+            if curl --fail --show-error --silent "$FRONTEND_HEALTHCHECK_URL"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Frontend health check failed."
+          exit 1

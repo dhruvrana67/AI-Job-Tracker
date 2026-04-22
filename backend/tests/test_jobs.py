@@ -402,3 +402,74 @@ def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
         "awaiting_response": 1,
         "response_rate": 67,
     }
+
+
+def test_company_research_is_persisted_and_metrics_include_velocity():
+    headers = register_and_login("analytics@test.com")
+
+    create_response = client.post(
+        "/jobs",
+        json={
+            "title": "Backend Engineer",
+            "company": "Northwind",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Offer",
+            "activity_date": "2026-04-01",
+            "response_status": "Responded",
+            "response_date": "2026-04-05",
+        },
+        headers=headers,
+    )
+    assert create_response.status_code == 200
+    job_id = create_response.json()["job"]["id"]
+
+    config.supabase.table("job_events").insert(
+        {
+            "job_id": job_id,
+            "event_type": "STAGE_CHANGE",
+            "old_stage": "Saved",
+            "new_stage": "Applied",
+            "created_at": "2026-04-02T12:00:00+00:00",
+        }
+    ).execute()
+    config.supabase.table("job_events").insert(
+        {
+            "job_id": job_id,
+            "event_type": "STAGE_CHANGE",
+            "old_stage": "Applied",
+            "new_stage": "Interviewing",
+            "created_at": "2026-04-03T12:00:00+00:00",
+        }
+    ).execute()
+    config.supabase.table("job_events").insert(
+        {
+            "job_id": job_id,
+            "event_type": "STAGE_CHANGE",
+            "old_stage": "Interviewing",
+            "new_stage": "Offer",
+            "created_at": "2026-04-06T12:00:00+00:00",
+        }
+    ).execute()
+
+    research_response = client.post(
+        f"/jobs/{job_id}/company-research",
+        json={"prompt_context": "Focus on product direction and backend architecture."},
+        headers=headers,
+    )
+    assert research_response.status_code == 200
+    notes = research_response.json()["notes"]
+    assert notes
+
+    job = client.get(f"/jobs/{job_id}", headers=headers).json()
+    assert job["company_research_prompt"] == "Focus on product direction and backend architecture."
+    assert job["company_research_notes"] == notes
+
+    metrics_response = client.get("/dashboard/metrics", headers=headers)
+    assert metrics_response.status_code == 200
+    metrics = metrics_response.json()
+    assert metrics["stage_conversion"]["saved_to_applied"]["completed"] == 1
+    assert metrics["stage_conversion"]["applied_to_interview"]["completed"] == 1
+    assert metrics["stage_conversion"]["interview_to_offer"]["completed"] == 1
+    assert metrics["velocity"]["saved_to_applied_avg_days"] >= 0
+    assert metrics["velocity"]["applied_to_interview_avg_days"] >= 0

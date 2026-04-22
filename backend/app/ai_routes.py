@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth_utils import get_current_user
+from app.document_library import build_document_record, build_version, serialize_document
 from app.schemas import (
     CoverLetterDraftResponse,
     DraftImproveRequest,
@@ -107,7 +108,27 @@ def save_draft(
         job_context=job_context,
     )
     try:
-        result = ai_helpers.config.supabase.table("documents").insert(document).execute()
+        initial_version = build_version(
+            title=document["title"],
+            version_number=1,
+            created_by=current_user,
+            content=payload.current_draft.strip(),
+            mime_type="text/plain",
+            source="draft",
+            notes="Saved from AI draft workflow",
+        )
+        document_record = build_document_record(
+            current_user=current_user,
+            title=document["title"],
+            document_type=payload.document_type,
+            status="Draft",
+            tags=["ai-generated"],
+            versions=[initial_version],
+            linked_job_ids=[payload.tracked_job_id] if payload.tracked_job_id is not None else [],
+            tracked_job_id=payload.tracked_job_id,
+            job_context=job_context,
+        )
+        result = ai_helpers.config.supabase.table("documents").insert(document_record).execute()
     except Exception as primary_exc:
         legacy_document = ai_helpers._legacy_saved_document_payload(
             current_user=current_user,
@@ -121,15 +142,17 @@ def save_draft(
                 legacy_document
             ).execute()
             raw_saved_document = result.data[0] if result.data else legacy_document
-            saved_document = {
-                **raw_saved_document,
-                "document_type": payload.document_type,
-                "tracked_job_id": payload.tracked_job_id,
-                "location": job_context.get("location", ""),
-                "description": job_context.get("description", ""),
-                "requirements": job_context.get("requirements", ""),
-                "additional_context": job_context.get("additional_context", ""),
-            }
+            saved_document = serialize_document(
+                {
+                    **raw_saved_document,
+                    "document_type": payload.document_type,
+                    "tracked_job_id": payload.tracked_job_id,
+                    "location": job_context.get("location", ""),
+                    "description": job_context.get("description", ""),
+                    "requirements": job_context.get("requirements", ""),
+                    "additional_context": job_context.get("additional_context", ""),
+                }
+            )
         except Exception as legacy_exc:
             raise HTTPException(
                 status_code=500,
@@ -140,7 +163,7 @@ def save_draft(
                 ),
             ) from legacy_exc
     else:
-        saved_document = result.data[0] if result.data else document
+        saved_document = serialize_document(result.data[0] if result.data else document_record)
     label = "Resume" if payload.document_type == "resume" else "Cover letter"
     company = job_context.get("company") or "your selected company"
 
