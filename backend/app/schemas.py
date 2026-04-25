@@ -75,7 +75,7 @@ class DashboardMetricsResponse(BaseModel):
 
 
 class CompanyResearchRequest(BaseModel):
-    prompt_context: str = ""
+    prompt_context: str = Field(default="", max_length=600)
 
 
 class CompanyResearchResponse(BaseModel):
