@@ -266,6 +266,7 @@ def link_document_to_job(
     updates = {
         "linked_job_ids": linked_job_ids,
         "tracked_job_id": linked_job_ids[0] if linked_job_ids else None,
+        "job_id": linked_job_ids[0] if linked_job_ids else None,
         "updated_at": utc_now_iso(),
     }
     if not document.get("job_title"):
@@ -305,6 +306,7 @@ def unlink_document_from_job(
             {
                 "linked_job_ids": linked_job_ids,
                 "tracked_job_id": linked_job_ids[0] if linked_job_ids else None,
+                "job_id": linked_job_ids[0] if linked_job_ids else None,
                 "updated_at": utc_now_iso(),
             }
         )

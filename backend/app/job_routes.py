@@ -116,6 +116,14 @@ def _normalize_response_tracking(data: dict) -> dict:
     return normalized
 
 
+def _normalize_optional_job_dates(data: dict) -> dict:
+    normalized = dict(data)
+    for field_name in ("deadline", "interview_date", "follow_up_date", "reminder_date"):
+        if normalized.get(field_name) == "":
+            normalized[field_name] = None
+    return normalized
+
+
 def _is_archived(job: dict) -> bool:
     return bool(job.get("is_archived"))
 
@@ -584,6 +592,7 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data["created_at"] = utc_now_iso()
     data["updated_at"] = data["created_at"]
     data = _normalize_response_tracking(data)
+    data = _normalize_optional_job_dates(data)
 
     result = config.supabase.table("jobs").insert(data).execute()
     return {
@@ -633,6 +642,7 @@ def update_job(
         data["archived_at"] = old_job_data.get("archived_at") or ""
     data["updated_at"] = utc_now_iso()
     data = _normalize_response_tracking(data)
+    data = _normalize_optional_job_dates(data)
 
     # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
     # to the jobs table

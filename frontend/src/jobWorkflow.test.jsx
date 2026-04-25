@@ -239,4 +239,118 @@ describe("job workflow", () => {
     );
     expect(putCalls).toHaveLength(1);
   });
+
+  it("filters library documents and links a selected document to the job", async () => {
+    const job = {
+      id: 42,
+      title: "Backend Engineer",
+      company: "Oceanic",
+      location: "Remote",
+      stage: "Saved",
+      activity_date: "2026-04-10",
+    };
+    const linkedDocuments = [
+      {
+        id: 9,
+        title: "Cover Letter - Oceanic",
+        document_type: "cover_letter",
+        status: "Draft",
+        linked_job_ids: [42],
+        versions: [],
+        version_count: 0,
+      },
+    ];
+    const libraryDocuments = [
+      ...linkedDocuments,
+      {
+        id: 10,
+        title: "Backend Resume",
+        document_type: "resume",
+        status: "Ready",
+        linked_job_ids: [],
+        versions: [
+          {
+            id: "version-1",
+            version_number: 1,
+            created_at: "2026-04-10T12:00:00Z",
+            notes: "Tailored resume",
+          },
+        ],
+        current_version_id: "version-1",
+        version_count: 1,
+      },
+      {
+        id: 11,
+        title: "Reference Sheet",
+        document_type: "portfolio",
+        status: "Ready",
+        linked_job_ids: [],
+        versions: [],
+        version_count: 0,
+      },
+    ];
+
+    const fetchMock = vi.fn((url, options = {}) => {
+      if (url === "http://127.0.0.1:8000/jobs/42") {
+        return Promise.resolve(createJsonResponse(job));
+      }
+
+      if (url === "http://127.0.0.1:8000/jobs/42/events") {
+        return Promise.resolve(createJsonResponse([]));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents?job_id=42&include_archived=true") {
+        return Promise.resolve(createJsonResponse(linkedDocuments));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents") {
+        return Promise.resolve(createJsonResponse(libraryDocuments));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents/10/link" && options.method === "POST") {
+        return Promise.resolve(
+          createJsonResponse({
+            message: "Document linked to job successfully",
+            document: { ...libraryDocuments[1], linked_job_ids: [42] },
+          })
+        );
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/job/42"]}>
+        <Routes>
+          <Route path="/job/:id" element={<JobDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Cover Letter - Oceanic")).toBeInTheDocument();
+    expect(screen.getByText("Backend Resume")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Search library documents"), {
+      target: { value: "resume" },
+    });
+
+    expect(screen.getByText("Backend Resume")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Reference Sheet/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Link Selected Document/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8000/documents/10/link",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ job_id: 42 }),
+        })
+      );
+    });
+
+    expect(await screen.findByText("Document linked to job successfully")).toBeInTheDocument();
+  });
 });

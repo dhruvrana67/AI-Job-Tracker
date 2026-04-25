@@ -797,6 +797,133 @@ button.btn-danger {
   gap: 8px;
 }
 
+.job-library-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.job-library-subtitle {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.job-library-clear {
+  padding-inline: 12px;
+}
+
+.job-library-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.job-library-status {
+  color: var(--success);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--success) 18%);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, var(--success) 30%);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.job-library-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 160px);
+  gap: 10px;
+}
+
+.job-library-preview,
+.job-library-linked-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, var(--accent) 22%);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-card) 90%, var(--accent) 10%);
+}
+
+.job-library-preview {
+  padding: 12px;
+}
+
+.job-library-preview strong,
+.job-library-linked-title {
+  color: var(--text-strong);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.job-library-chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.job-library-chip-row span {
+  color: var(--accent-dark);
+  background: color-mix(in srgb, var(--bg-card) 76%, var(--accent) 24%);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, var(--accent) 40%);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.job-library-context,
+.job-library-linked-meta,
+.job-library-version-note,
+.job-library-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.job-library-primary-action,
+.job-library-download {
+  width: 100%;
+}
+
+.job-library-linked-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.job-library-linked-heading span:last-child {
+  min-width: 28px;
+  text-align: center;
+  color: var(--accent-dark);
+  background: color-mix(in srgb, var(--bg-card) 76%, var(--accent) 24%);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, var(--accent) 40%);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.job-library-linked-card {
+  padding: 14px;
+}
+
+.job-library-linked-topline {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.job-library-linked-topline .btn-secondary {
+  align-self: flex-start;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 @media (max-width: 640px) {
   .experience-card {
     flex-direction: column;
@@ -818,6 +945,15 @@ button.btn-danger {
 
   .document-toolbar-row-split {
     justify-content: flex-start;
+  }
+
+  .job-library-header,
+  .job-library-linked-topline {
+    flex-direction: column;
+  }
+
+  .job-library-controls {
+    grid-template-columns: 1fr;
   }
 }
 

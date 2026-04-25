@@ -33,6 +33,12 @@ const defaultForm = {
   reminder_date: "",
 };
 
+function formatDocumentType(value) {
+  return (value || "document")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 function formatDateTime(value) {
   if (!value) {
     return "";
@@ -128,6 +134,9 @@ export default function JobDetail() {
   const [linkedDocuments, setLinkedDocuments] = useState([]);
   const [libraryDocuments, setLibraryDocuments] = useState([]);
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
+  const [documentSearch, setDocumentSearch] = useState("");
+  const [documentTypeFilter, setDocumentTypeFilter] = useState("all");
+  const [documentStatus, setDocumentStatus] = useState("");
   const [selectedVersions, setSelectedVersions] = useState({});
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -206,7 +215,14 @@ export default function JobDetail() {
         const firstUnlinked = normalizedDocs.find(
           (document) => !(document.linked_job_ids || []).includes(Number(id))
         );
-        setSelectedDocumentId((current) => current || String(firstUnlinked?.id || ""));
+        setSelectedDocumentId((current) => {
+          const currentIsAvailable = normalizedDocs.some(
+            (document) =>
+              String(document.id) === String(current) &&
+              !(document.linked_job_ids || []).includes(Number(id))
+          );
+          return currentIsAvailable ? current : String(firstUnlinked?.id || "");
+        });
       }
     } catch (err) {
       if (err.name === "AbortError") {
@@ -242,6 +258,57 @@ export default function JobDetail() {
     () => libraryDocuments.filter((document) => !(document.linked_job_ids || []).includes(Number(id))),
     [libraryDocuments, id]
   );
+
+  const documentTypeOptions = useMemo(() => {
+    const types = new Set();
+    availableDocuments.forEach((document) => {
+      if (document.document_type) {
+        types.add(document.document_type);
+      }
+    });
+    return [...types].sort((a, b) => formatDocumentType(a).localeCompare(formatDocumentType(b)));
+  }, [availableDocuments]);
+
+  const filteredAvailableDocuments = useMemo(() => {
+    const needle = documentSearch.trim().toLowerCase();
+
+    return availableDocuments.filter((document) => {
+      const matchesType =
+        documentTypeFilter === "all" || document.document_type === documentTypeFilter;
+      const searchable = [
+        document.title,
+        document.document_type,
+        document.status,
+        document.company,
+        document.job_title,
+        ...(document.tags || []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      return matchesType && (!needle || searchable.includes(needle));
+    });
+  }, [availableDocuments, documentSearch, documentTypeFilter]);
+
+  const selectedDocument = useMemo(
+    () => availableDocuments.find((document) => String(document.id) === String(selectedDocumentId)),
+    [availableDocuments, selectedDocumentId]
+  );
+  const hasDocumentFilters = documentSearch.trim() || documentTypeFilter !== "all";
+
+  useEffect(() => {
+    setSelectedDocumentId((current) => {
+      if (!current) {
+        return filteredAvailableDocuments[0] ? String(filteredAvailableDocuments[0].id) : "";
+      }
+
+      const stillVisible = filteredAvailableDocuments.some(
+        (document) => String(document.id) === String(current)
+      );
+      return stillVisible ? current : String(filteredAvailableDocuments[0]?.id || "");
+    });
+  }, [filteredAvailableDocuments]);
 
   const handleChange = (event) => {
     setSaved(false);
@@ -359,6 +426,11 @@ export default function JobDetail() {
     setSelectedVersions((current) => ({ ...current, [documentId]: versionId }));
   };
 
+  const clearDocumentFilters = () => {
+    setDocumentSearch("");
+    setDocumentTypeFilter("all");
+  };
+
   const handleDownloadDocument = async (documentId, versionId) => {
     setError("");
     try {
@@ -385,6 +457,7 @@ export default function JobDetail() {
 
     setIsLinkingDocument(true);
     setError("");
+    setDocumentStatus("");
 
     try {
       const response = await fetch(`${API_BASE}/documents/${selectedDocumentId}/link`, {
@@ -404,6 +477,7 @@ export default function JobDetail() {
       setSelectedDocumentId(nextAvailable ? String(nextAvailable.id) : "");
       fetchJobData();
       setSaved(true);
+      setDocumentStatus(data.message || "Document linked to this job.");
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       setError(err.message);
@@ -414,6 +488,7 @@ export default function JobDetail() {
 
   const handleUnlinkDocument = async (documentId) => {
     setError("");
+    setDocumentStatus("");
     try {
       const response = await fetch(`${API_BASE}/documents/${documentId}/unlink`, {
         method: "POST",
@@ -430,6 +505,7 @@ export default function JobDetail() {
 
       fetchJobData();
       setSaved(true);
+      setDocumentStatus(data.message || "Document unlinked from this job.");
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       setError(err.message);
@@ -765,26 +841,109 @@ export default function JobDetail() {
 
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Linked Library Documents</h2>
-            <div style={{ display: "grid", gap: "12px" }}>
-              <label>
+            <div className="job-library-header">
+              <div>
+                <h2 style={{ fontSize: "1.1rem", marginBottom: "4px" }}>Linked Library Documents</h2>
+                <p className="job-library-subtitle">
+                  {linkedDocuments.length} linked, {availableDocuments.length} available
+                </p>
+              </div>
+              {hasDocumentFilters ? (
+                <button type="button" className="btn-secondary job-library-clear" onClick={clearDocumentFilters}>
+                  Clear
+                </button>
+              ) : null}
+            </div>
+
+            <div className="job-library-panel">
+              {documentStatus ? (
+                <p role="status" className="job-library-status">
+                  {documentStatus}
+                </p>
+              ) : null}
+
+              <div className="job-library-controls">
+                <input
+                  type="search"
+                  placeholder="Search library documents"
+                  value={documentSearch}
+                  onChange={(event) => setDocumentSearch(event.target.value)}
+                  aria-label="Search library documents"
+                />
+                <select
+                  value={documentTypeFilter}
+                  onChange={(event) => setDocumentTypeFilter(event.target.value)}
+                  aria-label="Filter library documents by type"
+                >
+                  <option value="all">All types</option>
+                  {documentTypeOptions.map((type) => (
+                    <option key={type} value={type}>
+                      {formatDocumentType(type)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="field-stack">
                 Link An Existing Document
                 <select value={selectedDocumentId} onChange={(event) => setSelectedDocumentId(event.target.value)}>
-                  <option value="">Choose a document from your library</option>
-                  {availableDocuments.map((document) => (
+                  <option value="">
+                    {filteredAvailableDocuments.length === 0
+                      ? "No matching unlinked documents"
+                      : "Choose a document from your library"}
+                  </option>
+                  {filteredAvailableDocuments.map((document) => (
                     <option key={document.id} value={document.id}>
-                      {document.title}
+                      {document.title} - {formatDocumentType(document.document_type)} - {document.status}
                     </option>
                   ))}
                 </select>
               </label>
 
-              <button type="button" className="btn-secondary" onClick={handleLinkDocument} disabled={!selectedDocumentId || isLinkingDocument}>
+              {selectedDocument ? (
+                <div className="job-library-preview">
+                  <strong>{selectedDocument.title}</strong>
+                  <div className="job-library-chip-row">
+                    <span>{formatDocumentType(selectedDocument.document_type)}</span>
+                    <span>{selectedDocument.status}</span>
+                    <span>
+                      {selectedDocument.version_count || 0} version{selectedDocument.version_count === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  {selectedDocument.job_title || selectedDocument.company ? (
+                    <span className="job-library-context">
+                      Last used for {[selectedDocument.job_title, selectedDocument.company].filter(Boolean).join(" at ")}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <button
+                type="button"
+                className="btn-secondary job-library-primary-action"
+                onClick={handleLinkDocument}
+                disabled={!selectedDocumentId || isLinkingDocument}
+              >
                 {isLinkingDocument ? "Linking..." : "Link Selected Document"}
               </button>
 
+              {availableDocuments.length === 0 ? (
+                <p className="job-library-empty">
+                  Every active library document is already linked to this job.
+                </p>
+              ) : filteredAvailableDocuments.length === 0 ? (
+                <p className="job-library-empty">
+                  No unlinked documents match your filters.
+                </p>
+              ) : null}
+
+              <div className="job-library-linked-heading">
+                <span>Linked to this job</span>
+                <span>{linkedDocuments.length}</span>
+              </div>
+
               {linkedDocuments.length === 0 ? (
-                <p style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+                <p className="job-library-empty">
                   No documents linked to this job yet.
                 </p>
               ) : (
@@ -798,21 +957,12 @@ export default function JobDetail() {
                     versions[0];
 
                   return (
-                    <div
-                      key={document.id}
-                      style={{
-                        padding: "12px",
-                        border: "1px solid var(--border)",
-                        borderRadius: "12px",
-                        display: "grid",
-                        gap: "10px",
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
+                    <div key={document.id} className="job-library-linked-card">
+                      <div className="job-library-linked-topline">
                         <div>
-                          <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{document.title}</div>
-                          <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
-                            {document.document_type} • {document.status} • {document.version_count} version{document.version_count === 1 ? "" : "s"}
+                          <div className="job-library-linked-title">{document.title}</div>
+                          <div className="job-library-linked-meta">
+                            {formatDocumentType(document.document_type)} - {document.status} - {document.version_count} version{document.version_count === 1 ? "" : "s"}
                           </div>
                         </div>
                         <button type="button" className="btn-secondary" onClick={() => handleUnlinkDocument(document.id)}>
@@ -820,7 +970,7 @@ export default function JobDetail() {
                         </button>
                       </div>
 
-                      <label>
+                      <label className="field-stack">
                         Version
                         <select
                           value={selectedVersion?.id || ""}
@@ -834,11 +984,15 @@ export default function JobDetail() {
                         </select>
                       </label>
 
-                      <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                      <div className="job-library-version-note">
                         {selectedVersion?.notes || "No note saved for this version."}
                       </div>
 
-                      <button type="button" onClick={() => handleDownloadDocument(document.id, selectedVersion?.id)}>
+                      <button
+                        type="button"
+                        className="job-library-download"
+                        onClick={() => handleDownloadDocument(document.id, selectedVersion?.id)}
+                      >
                         Download Selected Version
                       </button>
                     </div>
