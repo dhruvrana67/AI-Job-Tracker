@@ -382,11 +382,22 @@ button.btn-danger {
   }
 
   :root:not([data-theme="light"]) .auth-logo-wrap {
-    margin: 8px 0 8px;
+    margin: 8px auto 12px;
+    padding: 12px 18px;
+    width: fit-content;
+    border-radius: 18px;
+    background: linear-gradient(180deg, rgba(255, 252, 244, 0.96), rgba(245, 232, 193, 0.92));
+    border: 1px solid rgba(255, 218, 120, 0.28);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.52),
+      0 16px 34px rgba(0, 0, 0, 0.28);
   }
 
   :root:not([data-theme="light"]) .auth-logo {
-    width: min(100%, 220px);
+    width: min(100%, 230px);
+    filter:
+      drop-shadow(0 10px 20px rgba(15, 23, 42, 0.22))
+      drop-shadow(0 2px 0 rgba(255, 255, 255, 0.16));
   }
 
   :root:not([data-theme="light"]) .auth-header-copy {
@@ -395,11 +406,22 @@ button.btn-danger {
 }
 
 :root[data-theme="dark"] .auth-logo-wrap {
-  margin: 8px 0 8px;
+  margin: 8px auto 12px;
+  padding: 12px 18px;
+  width: fit-content;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 252, 244, 0.96), rgba(245, 232, 193, 0.92));
+  border: 1px solid rgba(255, 218, 120, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 16px 34px rgba(0, 0, 0, 0.28);
 }
 
 :root[data-theme="dark"] .auth-logo {
-  width: min(100%, 220px);
+  width: min(100%, 230px);
+  filter:
+    drop-shadow(0 10px 20px rgba(15, 23, 42, 0.22))
+    drop-shadow(0 2px 0 rgba(255, 255, 255, 0.16));
 }
 
 :root[data-theme="dark"] .auth-header-copy {
