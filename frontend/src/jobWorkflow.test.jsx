@@ -240,6 +240,88 @@ describe("job workflow", () => {
     expect(putCalls).toHaveLength(1);
   });
 
+  it("generates company research from user-provided job detail context", async () => {
+    let job = {
+      id: 42,
+      title: "Backend Engineer",
+      company: "Oceanic",
+      location: "Remote",
+      stage: "Saved",
+      activity_date: "2026-04-10",
+      company_research_prompt: "",
+      company_research_notes: "",
+    };
+    const generatedNotes = "Snapshot\n- Oceanic is hiring for backend platform work.\n\nInterview Talking Points\n- Connect API ownership to the role.";
+
+    const fetchMock = vi.fn((url, options = {}) => {
+      if (url === "http://127.0.0.1:8000/jobs/42" && !options.method) {
+        return Promise.resolve(createJsonResponse(job));
+      }
+
+      if (url === "http://127.0.0.1:8000/jobs/42/events") {
+        return Promise.resolve(createJsonResponse([]));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents?job_id=42&include_archived=true") {
+        return Promise.resolve(createJsonResponse([]));
+      }
+
+      if (url === "http://127.0.0.1:8000/documents") {
+        return Promise.resolve(createJsonResponse([]));
+      }
+
+      if (url === "http://127.0.0.1:8000/jobs/42/company-research" && options.method === "POST") {
+        job = {
+          ...job,
+          company_research_prompt: JSON.parse(options.body).prompt_context,
+          company_research_notes: generatedNotes,
+        };
+        return Promise.resolve(
+          createJsonResponse({
+            message: "Company research notes generated successfully.",
+            notes: generatedNotes,
+            job,
+          })
+        );
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={["/job/42"]}>
+        <Routes>
+          <Route path="/job/:id" element={<JobDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole("heading", { name: /Backend Engineer at Oceanic/i })).toBeInTheDocument();
+
+    expect(screen.getByLabelText("Research context preview")).toHaveTextContent("Role: Backend Engineer");
+    expect(screen.getByLabelText("Research context preview")).toHaveTextContent("Company: Oceanic");
+
+    fireEvent.click(screen.getByRole("button", { name: /Questions to ask/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate Research Notes/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8000/jobs/42/company-research",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            prompt_context: "Suggest thoughtful questions to ask the hiring manager.",
+          }),
+        })
+      );
+    });
+
+    expect(await screen.findByText("Company research notes generated successfully.")).toBeInTheDocument();
+    expect(screen.getByDisplayValue(/Oceanic is hiring for backend platform work/i)).toBeInTheDocument();
+  });
+
   it("filters library documents and links a selected document to the job", async () => {
     const job = {
       id: 42,

@@ -819,6 +819,68 @@ button.btn-danger {
   gap: 12px;
 }
 
+.research-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.research-prompt-chip {
+  width: auto;
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.research-context-preview {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, var(--accent) 18%);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-card) 94%, var(--accent) 6%);
+}
+
+.research-context-preview > span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.research-context-preview div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.research-context-preview div span {
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.research-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.research-status {
+  color: var(--success);
+  background: color-mix(in srgb, var(--bg-card) 84%, var(--success) 16%);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, var(--success) 30%);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
 .job-library-status {
   color: var(--success);
   background: color-mix(in srgb, var(--bg-card) 82%, var(--success) 18%);
@@ -969,6 +1031,11 @@ button:disabled {
 
   .job-library-controls {
     grid-template-columns: 1fr;
+  }
+
+  .research-meta-row {
+    flex-direction: column;
+    gap: 2px;
   }
 }
 

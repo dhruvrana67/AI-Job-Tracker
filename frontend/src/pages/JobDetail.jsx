@@ -33,6 +33,26 @@ const defaultForm = {
   reminder_date: "",
 };
 
+const RESEARCH_CONTEXT_LIMIT = 600;
+const RESEARCH_PROMPT_SUGGESTIONS = [
+  {
+    label: "Company priorities",
+    prompt: "Find the company's current priorities and how this role supports them.",
+  },
+  {
+    label: "Talking points",
+    prompt: "Prepare interview talking points that connect my experience to this role.",
+  },
+  {
+    label: "Questions to ask",
+    prompt: "Suggest thoughtful questions to ask the hiring manager.",
+  },
+  {
+    label: "Risks to understand",
+    prompt: "Identify business or technical risks I should understand before interviewing.",
+  },
+];
+
 function formatDocumentType(value) {
   return (value || "document")
     .replace(/_/g, " ")
@@ -166,6 +186,7 @@ export default function JobDetail() {
   const [documentSearch, setDocumentSearch] = useState("");
   const [documentTypeFilter, setDocumentTypeFilter] = useState("all");
   const [documentStatus, setDocumentStatus] = useState("");
+  const [researchStatus, setResearchStatus] = useState("");
   const [selectedVersions, setSelectedVersions] = useState({});
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -324,6 +345,18 @@ export default function JobDetail() {
     () => availableDocuments.find((document) => String(document.id) === String(selectedDocumentId)),
     [availableDocuments, selectedDocumentId]
   );
+  const researchContextLength = (form.company_research_prompt || "").length;
+  const researchContextSummary = [
+    { label: "Role", value: form.title },
+    { label: "Company", value: form.company },
+    { label: "Location", value: form.location },
+    { label: "Details", value: form.job_details ? "Included" : "" },
+    { label: "Requirements", value: form.job_requirements ? "Included" : "" },
+  ].filter((item) => item.value);
+  const canGenerateResearch =
+    Boolean((form.title || "").trim()) &&
+    Boolean((form.company || "").trim()) &&
+    !isGeneratingResearch;
   const linkedDocumentVisibility = useMemo(
     () =>
       linkedDocuments.reduce(
@@ -357,6 +390,9 @@ export default function JobDetail() {
 
   const handleChange = (event) => {
     setSaved(false);
+    if (event.target.name === "company_research_prompt") {
+      setResearchStatus("");
+    }
     setForm((prev) => ({
       ...prev,
       [event.target.name]: event.target.value,
@@ -433,9 +469,27 @@ export default function JobDetail() {
     }
   };
 
+  const handleResearchSuggestion = (suggestion) => {
+    setSaved(false);
+    setResearchStatus("");
+    setForm((prev) => {
+      const current = (prev.company_research_prompt || "").trim();
+      if (current.includes(suggestion.prompt)) {
+        return prev;
+      }
+
+      const nextPrompt = current ? `${current}\n${suggestion.prompt}` : suggestion.prompt;
+      return {
+        ...prev,
+        company_research_prompt: nextPrompt.slice(0, RESEARCH_CONTEXT_LIMIT),
+      };
+    });
+  };
+
   const handleGenerateResearch = async () => {
     setIsGeneratingResearch(true);
     setError("");
+    setResearchStatus("");
 
     try {
       const response = await fetch(`${API_BASE}/jobs/${id}/company-research`, {
@@ -454,9 +508,11 @@ export default function JobDetail() {
 
       setForm((prev) => ({
         ...prev,
-        company_research_prompt: prev.company_research_prompt,
+        company_research_prompt:
+          data.job?.company_research_prompt ?? prev.company_research_prompt,
         company_research_notes: data.notes || prev.company_research_notes,
       }));
+      setResearchStatus(data.message || "Company research notes generated and saved.");
       setSaved(true);
       fetchJobData();
       setTimeout(() => setSaved(false), 3000);
@@ -707,14 +763,56 @@ export default function JobDetail() {
               <textarea
                 name="company_research_prompt"
                 rows="4"
+                maxLength={RESEARCH_CONTEXT_LIMIT}
                 placeholder="Add context like the team you care about, what you want to understand, or questions you want the notes to answer."
                 value={form.company_research_prompt || ""}
                 onChange={handleChange}
               />
+              <div className="research-prompt-actions" aria-label="Research focus suggestions">
+                {RESEARCH_PROMPT_SUGGESTIONS.map((suggestion) => (
+                  <button
+                    key={suggestion.label}
+                    type="button"
+                    className="btn-secondary research-prompt-chip"
+                    onClick={() => handleResearchSuggestion(suggestion)}
+                    disabled={isGeneratingResearch}
+                    title={suggestion.prompt}
+                  >
+                    {suggestion.label}
+                  </button>
+                ))}
+              </div>
+              <div className="research-context-preview" aria-label="Research context preview">
+                <span>AI will use</span>
+                <div>
+                  {researchContextSummary.length ? (
+                    researchContextSummary.map((item) => (
+                      <span key={item.label}>
+                        {item.label}: {item.value}
+                      </span>
+                    ))
+                  ) : (
+                    <span>Add a job title and company first</span>
+                  )}
+                </div>
+              </div>
+              <div className="research-meta-row">
+                <span>
+                  {researchContextLength}/{RESEARCH_CONTEXT_LIMIT}
+                </span>
+                <span>
+                  {[form.title, form.company].filter(Boolean).join(" at ") || "Job context"}
+                </span>
+              </div>
 
-              <button type="button" className="btn-secondary" onClick={handleGenerateResearch} disabled={isGeneratingResearch}>
+              <button type="button" className="btn-secondary" onClick={handleGenerateResearch} disabled={!canGenerateResearch}>
                 {isGeneratingResearch ? "Generating..." : "Generate Research Notes"}
               </button>
+              {researchStatus ? (
+                <p role="status" className="research-status">
+                  {researchStatus}
+                </p>
+              ) : null}
 
               <label>Research Notes</label>
               <textarea
