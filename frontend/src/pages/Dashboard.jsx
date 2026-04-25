@@ -66,7 +66,7 @@ function MetricButton({ label, value, hint, onClick, active = false }) {
 }
 
 export default function Dashboard() {
-  const { token, email } = useAuth();
+  const { token } = useAuth();
 
   const [refresh, setRefresh] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -154,9 +154,9 @@ export default function Dashboard() {
     };
   }, [token, refresh, jobView]);
 
-  const displayName =
-    profileName ||
-    (email ? email.split("@")[0].charAt(0).toUpperCase() + email.split("@")[0].slice(1) : "User");
+  const hasProfileName = Boolean(profileName.trim());
+  const dashboardGreeting = hasProfileName ? "Welcome Back" : "Welcome";
+  const dashboardTitle = hasProfileName ? `${profileName}'s Job Dashboard` : "Job Dashboard";
 
   const filteredJobs = useMemo(() => {
     let nextJobs = [...jobs];
@@ -188,10 +188,13 @@ export default function Dashboard() {
 
   return (
     <div className="page">
-      <p style={{ color: "var(--text-muted)", marginBottom: "8px" }}>
-        Welcome {displayName}
-      </p>
-      <h1>My Jobs</h1>
+      <section className="dashboard-hero">
+        <p className="dashboard-hero-kicker">{dashboardGreeting}</p>
+        <h1>{dashboardTitle}</h1>
+        <p className="dashboard-hero-subtitle">
+          Track applications, follow your pipeline, and keep every opportunity in one place.
+        </p>
+      </section>
 
       <div
         style={{

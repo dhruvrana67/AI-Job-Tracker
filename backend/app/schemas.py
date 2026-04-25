@@ -78,6 +78,11 @@ class CompanyResearchRequest(BaseModel):
     prompt_context: str = Field(default="", max_length=600)
 
 
+class CompanyResearchNotesRequest(BaseModel):
+    notes: str = ""
+    prompt_context: Optional[str] = None
+
+
 class CompanyResearchResponse(BaseModel):
     message: str
     notes: str

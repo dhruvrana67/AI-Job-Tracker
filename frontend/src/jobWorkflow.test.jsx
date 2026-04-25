@@ -285,6 +285,22 @@ describe("job workflow", () => {
         );
       }
 
+      if (url === "http://127.0.0.1:8000/jobs/42/company-research" && options.method === "PUT") {
+        const payload = JSON.parse(options.body);
+        job = {
+          ...job,
+          company_research_prompt: payload.prompt_context,
+          company_research_notes: payload.notes,
+        };
+        return Promise.resolve(
+          createJsonResponse({
+            message: "Company research notes saved successfully.",
+            notes: payload.notes,
+            job,
+          })
+        );
+      }
+
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
@@ -319,7 +335,25 @@ describe("job workflow", () => {
     });
 
     expect(await screen.findByText("Company research notes generated successfully.")).toBeInTheDocument();
-    expect(screen.getByDisplayValue(/Oceanic is hiring for backend platform work/i)).toBeInTheDocument();
+    const generatedNotesField = screen.getByDisplayValue(/Oceanic is hiring for backend platform work/i);
+    expect(generatedNotesField).toBeInTheDocument();
+
+    const editedNotes = `${generatedNotes}\n\nManual follow-up: ask about team ownership.`;
+    fireEvent.change(generatedNotesField, {
+      target: { name: "company_research_notes", value: editedNotes },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Research Notes/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8000/jobs/42/company-research",
+        expect.objectContaining({
+          method: "PUT",
+          body: expect.stringContaining("Manual follow-up: ask about team ownership."),
+        })
+      );
+    });
+    expect(await screen.findByText("Company research notes saved successfully.")).toBeInTheDocument();
   });
 
   it("filters library documents and links a selected document to the job", async () => {
