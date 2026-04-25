@@ -870,6 +870,12 @@ button.btn-danger {
   font-weight: 700;
 }
 
+.job-library-chip-row .job-library-visibility-badge {
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--bg-card) 82%, var(--success) 18%);
+  border-color: color-mix(in srgb, var(--border) 68%, var(--success) 32%);
+}
+
 .job-library-context,
 .job-library-linked-meta,
 .job-library-version-note,
@@ -906,6 +912,15 @@ button.btn-danger {
 
 .job-library-linked-card {
   padding: 14px;
+}
+
+.job-library-linked-card.is-archived {
+  border-color: color-mix(in srgb, var(--border) 56%, var(--warning) 44%);
+  background: color-mix(in srgb, var(--bg-card) 86%, var(--warning) 14%);
+}
+
+.job-library-linked-card.is-archived .job-library-linked-meta {
+  color: color-mix(in srgb, var(--text-muted) 68%, var(--warning) 32%);
 }
 
 .job-library-linked-topline {

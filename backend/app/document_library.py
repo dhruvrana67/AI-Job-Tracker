@@ -194,6 +194,10 @@ def get_current_version(document: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return versions[-1] if versions else None
 
 
+def get_library_visibility(document: Dict[str, Any]) -> str:
+    return "archived" if bool(document.get("is_archived")) else "active"
+
+
 def serialize_document(document: Dict[str, Any]) -> Dict[str, Any]:
     normalized = dict(document)
     document_type = normalized_document_type(normalized)
@@ -211,6 +215,8 @@ def serialize_document(document: Dict[str, Any]) -> Dict[str, Any]:
     normalized["updated_at"] = normalized.get("updated_at") or normalized.get("created_at") or ""
     normalized["is_archived"] = bool(normalized.get("is_archived"))
     normalized["archived_at"] = normalized.get("archived_at") or ""
+    normalized["library_visibility"] = get_library_visibility(normalized)
+    normalized["is_visible_in_library"] = normalized["library_visibility"] == "active"
     normalized["linked_job_ids"] = linked_job_ids
     normalized["tracked_job_id"] = linked_job_ids[0] if linked_job_ids else None
     normalized["versions"] = versions

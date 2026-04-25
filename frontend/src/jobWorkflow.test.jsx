@@ -255,18 +255,33 @@ describe("job workflow", () => {
         title: "Cover Letter - Oceanic",
         document_type: "cover_letter",
         status: "Draft",
+        library_visibility: "active",
+        is_archived: false,
+        linked_job_ids: [42],
+        versions: [],
+        version_count: 0,
+      },
+      {
+        id: 12,
+        title: "Archived Interview Notes",
+        document_type: "notes",
+        status: "Submitted",
+        library_visibility: "archived",
+        is_archived: true,
         linked_job_ids: [42],
         versions: [],
         version_count: 0,
       },
     ];
     const libraryDocuments = [
-      ...linkedDocuments,
+      linkedDocuments[0],
       {
         id: 10,
         title: "Backend Resume",
         document_type: "resume",
         status: "Ready",
+        library_visibility: "active",
+        is_archived: false,
         linked_job_ids: [],
         versions: [
           {
@@ -284,6 +299,20 @@ describe("job workflow", () => {
         title: "Reference Sheet",
         document_type: "portfolio",
         status: "Ready",
+        library_visibility: "active",
+        is_archived: false,
+        linked_job_ids: [],
+        versions: [],
+        version_count: 0,
+      },
+      {
+        id: 13,
+        title: "Archived General Notes",
+        document_type: "notes",
+        status: "Draft",
+        library_visibility: "archived",
+        is_visible_in_library: false,
+        is_archived: true,
         linked_job_ids: [],
         versions: [],
         version_count: 0,
@@ -330,7 +359,11 @@ describe("job workflow", () => {
     );
 
     expect(await screen.findByText("Cover Letter - Oceanic")).toBeInTheDocument();
+    expect(screen.getByText("Archived Interview Notes")).toBeInTheDocument();
+    expect(screen.getByText("2 linked (1 active, 1 archived), 2 available")).toBeInTheDocument();
+    expect(screen.getByText(/Notes - Submitted - Archived library/i)).toBeInTheDocument();
     expect(screen.getByText("Backend Resume")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Archived General Notes/i })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Search library documents"), {
       target: { value: "resume" },
