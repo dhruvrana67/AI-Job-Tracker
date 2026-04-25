@@ -465,6 +465,23 @@ def test_company_research_is_persisted_and_metrics_include_velocity():
     assert job["company_research_prompt"] == "Focus on product direction and backend architecture."
     assert job["company_research_notes"] == notes
 
+    edited_notes = f"{notes}\n\nManual follow-up: ask about platform ownership."
+    update_response = client.put(
+        f"/jobs/{job_id}/company-research",
+        json={
+            "prompt_context": job["company_research_prompt"],
+            "notes": edited_notes,
+        },
+        headers=headers,
+    )
+    assert update_response.status_code == 200
+    assert update_response.json()["message"] == "Company research notes saved successfully."
+    assert update_response.json()["notes"] == edited_notes
+
+    updated_job = client.get(f"/jobs/{job_id}", headers=headers).json()
+    assert updated_job["company_research_prompt"] == job["company_research_prompt"]
+    assert updated_job["company_research_notes"] == edited_notes
+
     metrics_response = client.get("/dashboard/metrics", headers=headers)
     assert metrics_response.status_code == 200
     metrics = metrics_response.json()

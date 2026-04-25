@@ -193,6 +193,7 @@ export default function JobDetail() {
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isGeneratingResearch, setIsGeneratingResearch] = useState(false);
+  const [isSavingResearch, setIsSavingResearch] = useState(false);
   const [isLinkingDocument, setIsLinkingDocument] = useState(false);
 
   const normalizeJob = (jobData) => ({
@@ -523,6 +524,47 @@ export default function JobDetail() {
     }
   };
 
+  const handleSaveResearchNotes = async () => {
+    setSaved(false);
+    setError("");
+    setResearchStatus("");
+    setIsSavingResearch(true);
+
+    try {
+      const response = await fetch(`${API_BASE}/jobs/${id}/company-research`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          prompt_context: form.company_research_prompt || "",
+          notes: form.company_research_notes || "",
+        }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not save company research notes.");
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        company_research_prompt:
+          data.job?.company_research_prompt ?? prev.company_research_prompt,
+        company_research_notes: data.notes ?? prev.company_research_notes,
+      }));
+      setResearchStatus(data.message || "Company research notes saved successfully.");
+      setSaved(true);
+      await fetchJobData();
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsSavingResearch(false);
+    }
+  };
+
   const handleDocumentVersionChange = (documentId, versionId) => {
     setSelectedVersions((current) => ({ ...current, [documentId]: versionId }));
   };
@@ -823,8 +865,14 @@ export default function JobDetail() {
                 onChange={handleChange}
               />
 
-              <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
-                Save Research Notes
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: "100%", marginTop: "15px" }}
+                onClick={handleSaveResearchNotes}
+                disabled={isSavingResearch}
+              >
+                {isSavingResearch ? "Saving Research Notes..." : "Save Research Notes"}
               </button>
             </div>
           </div>
