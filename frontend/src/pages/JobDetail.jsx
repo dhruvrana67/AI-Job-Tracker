@@ -39,6 +39,35 @@ function formatDocumentType(value) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function getLibraryVisibility(document) {
+  if (document?.library_visibility) {
+    return document.library_visibility;
+  }
+
+  return document?.is_archived ? "archived" : "active";
+}
+
+function formatLibraryVisibility(document) {
+  return getLibraryVisibility(document) === "archived"
+    ? "Archived library"
+    : "Active library";
+}
+
+function isDocumentVisibleInLibrary(document) {
+  if (typeof document?.is_visible_in_library === "boolean") {
+    return document.is_visible_in_library;
+  }
+
+  return getLibraryVisibility(document) === "active";
+}
+
+function isDocumentAvailableForJob(document, jobId) {
+  return (
+    isDocumentVisibleInLibrary(document) &&
+    !(document.linked_job_ids || []).includes(Number(jobId))
+  );
+}
+
 function formatDateTime(value) {
   if (!value) {
     return "";
@@ -212,14 +241,14 @@ export default function JobDetail() {
         const docs = await libraryDocsRes.json();
         const normalizedDocs = Array.isArray(docs) ? docs : [];
         setLibraryDocuments(normalizedDocs);
-        const firstUnlinked = normalizedDocs.find(
-          (document) => !(document.linked_job_ids || []).includes(Number(id))
+        const firstUnlinked = normalizedDocs.find((document) =>
+          isDocumentAvailableForJob(document, id)
         );
         setSelectedDocumentId((current) => {
           const currentIsAvailable = normalizedDocs.some(
             (document) =>
               String(document.id) === String(current) &&
-              !(document.linked_job_ids || []).includes(Number(id))
+              isDocumentAvailableForJob(document, id)
           );
           return currentIsAvailable ? current : String(firstUnlinked?.id || "");
         });
@@ -255,7 +284,7 @@ export default function JobDetail() {
   }, [linkedDocuments]);
 
   const availableDocuments = useMemo(
-    () => libraryDocuments.filter((document) => !(document.linked_job_ids || []).includes(Number(id))),
+    () => libraryDocuments.filter((document) => isDocumentAvailableForJob(document, id)),
     [libraryDocuments, id]
   );
 
@@ -294,6 +323,22 @@ export default function JobDetail() {
   const selectedDocument = useMemo(
     () => availableDocuments.find((document) => String(document.id) === String(selectedDocumentId)),
     [availableDocuments, selectedDocumentId]
+  );
+  const linkedDocumentVisibility = useMemo(
+    () =>
+      linkedDocuments.reduce(
+        (counts, document) => {
+          const visibility = getLibraryVisibility(document);
+          if (visibility === "archived") {
+            counts.archived += 1;
+          } else {
+            counts.active += 1;
+          }
+          return counts;
+        },
+        { active: 0, archived: 0 }
+      ),
+    [linkedDocuments]
   );
   const hasDocumentFilters = documentSearch.trim() || documentTypeFilter !== "all";
 
@@ -845,7 +890,8 @@ export default function JobDetail() {
               <div>
                 <h2 style={{ fontSize: "1.1rem", marginBottom: "4px" }}>Linked Library Documents</h2>
                 <p className="job-library-subtitle">
-                  {linkedDocuments.length} linked, {availableDocuments.length} available
+                  {linkedDocuments.length} linked ({linkedDocumentVisibility.active} active,{" "}
+                  {linkedDocumentVisibility.archived} archived), {availableDocuments.length} available
                 </p>
               </div>
               {hasDocumentFilters ? (
@@ -906,6 +952,9 @@ export default function JobDetail() {
                   <div className="job-library-chip-row">
                     <span>{formatDocumentType(selectedDocument.document_type)}</span>
                     <span>{selectedDocument.status}</span>
+                    <span className="job-library-visibility-badge">
+                      {formatLibraryVisibility(selectedDocument)}
+                    </span>
                     <span>
                       {selectedDocument.version_count || 0} version{selectedDocument.version_count === 1 ? "" : "s"}
                     </span>
@@ -948,6 +997,7 @@ export default function JobDetail() {
                 </p>
               ) : (
                 linkedDocuments.map((document) => {
+                  const visibility = getLibraryVisibility(document);
                   const versions = [...(document.versions || [])].sort(
                     (a, b) => (b.version_number || 0) - (a.version_number || 0)
                   );
@@ -957,12 +1007,19 @@ export default function JobDetail() {
                     versions[0];
 
                   return (
-                    <div key={document.id} className="job-library-linked-card">
+                    <div
+                      key={document.id}
+                      className={`job-library-linked-card ${
+                        visibility === "archived" ? "is-archived" : ""
+                      }`}
+                    >
                       <div className="job-library-linked-topline">
                         <div>
                           <div className="job-library-linked-title">{document.title}</div>
                           <div className="job-library-linked-meta">
-                            {formatDocumentType(document.document_type)} - {document.status} - {document.version_count} version{document.version_count === 1 ? "" : "s"}
+                            {formatDocumentType(document.document_type)} - {document.status} -{" "}
+                            {formatLibraryVisibility(document)} - {document.version_count} version
+                            {document.version_count === 1 ? "" : "s"}
                           </div>
                         </div>
                         <button type="button" className="btn-secondary" onClick={() => handleUnlinkDocument(document.id)}>

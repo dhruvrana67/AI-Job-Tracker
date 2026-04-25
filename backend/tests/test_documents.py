@@ -1448,6 +1448,8 @@ def test_document_library_supports_versions_linking_and_archive_views():
     assert uploaded["linked_job_ids"] == [job_id]
     assert uploaded["tracked_job_id"] == job_id
     assert uploaded["version_count"] == 1
+    assert uploaded["library_visibility"] == "active"
+    assert uploaded["is_visible_in_library"] is True
 
     version_response = client.post(
         f"/documents/{uploaded['id']}/versions/text",
@@ -1494,6 +1496,8 @@ def test_document_library_supports_versions_linking_and_archive_views():
 
     archive_response = client.post(f"/documents/{uploaded['id']}/archive", headers=headers)
     assert archive_response.status_code == 200
+    assert archive_response.json()["document"]["library_visibility"] == "archived"
+    assert archive_response.json()["document"]["is_visible_in_library"] is False
 
     active_documents = client.get("/documents", headers=headers).json()
     assert all(document["id"] != uploaded["id"] for document in active_documents)
