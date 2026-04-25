@@ -36,7 +36,7 @@ describe('App Component', () => {
     );
 
     await waitFor(() => {
-      const heading = screen.getByText(/My Jobs/i);
+      const heading = screen.getByText(/Job Dashboard/i);
       expect(heading).toBeInTheDocument();
     });
   });
