@@ -104,14 +104,23 @@ def get_document(document_id: int, current_user: str = Depends(get_current_user)
     return serialize_document(document)
 
 
+# ==========================================
+# TASK S3-008: ARCHIVE AND RESTORE
+# ==========================================
+
 @router.post("/documents/{document_id}/archive")
 def archive_document(document_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Verify that the user making the request actually owns the document
     _require_owned_document(document_id, current_user, columns="user_email")
+
+    # 2. Prepare the update data: set the flag to True and timestamp the action
     payload = {
         "is_archived": True,
         "archived_at": utc_now_iso(),
         "updated_at": utc_now_iso(),
     }
+
+    # 3. Tell Supabase to find the row with this specific ID and apply the payload updates
     result = (
         config.supabase.table("documents")
         .update(payload)
@@ -127,12 +136,17 @@ def archive_document(document_id: int, current_user: str = Depends(get_current_u
 
 @router.post("/documents/{document_id}/restore")
 def restore_document(document_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Verify ownership before allowing restoration
     _require_owned_document(document_id, current_user, columns="user_email")
+
+    # 2. Revert the archive fields: set flag to False and clear the archive timestamp
     payload = {
         "is_archived": False,
         "archived_at": "",
         "updated_at": utc_now_iso(),
     }
+
+    # 3. Apply the update to the specific document ID in the database
     result = (
         config.supabase.table("documents")
         .update(payload)
@@ -146,17 +160,25 @@ def restore_document(document_id: int, current_user: str = Depends(get_current_u
     }
 
 
+# ==========================================
+# TASK S3-007: RENAME AND DUPLICATE
+# ==========================================
+
 @router.put("/documents/{document_id}/rename")
 def rename_document(
     document_id: int,
     payload: DocumentRenameRequest,
     current_user: str = Depends(get_current_user),
 ):
+    # 1. Clean up the incoming title to ensure it isn't just empty spaces
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Document title is required")
 
+    # 2. Verify the user owns this document
     _require_owned_document(document_id, current_user, columns="user_email")
+
+    # 3. Update the 'title' column in the database with the new string
     result = (
         config.supabase.table("documents")
         .update({"title": title, "updated_at": utc_now_iso()})
@@ -208,8 +230,14 @@ def update_document_metadata(
 
 @router.post("/documents/{document_id}/duplicate")
 def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Fetch the original document from the database (also verifying ownership)
     original_doc = _require_owned_document(document_id, current_user)
+
+    # 2. Use the team's custom utility function to copy the original document's
+    # data while resetting things like ID, timestamps, and prepending "Copy of" to the title
     duplicate_data = build_duplicate_document(original_doc, current_user)
+
+    # 3. Insert this newly generated copy into the database as a brand-new row
     result = config.supabase.table("documents").insert(duplicate_data).execute()
 
     return {
@@ -290,8 +318,13 @@ def unlink_document_from_job(
     }
 
 
+# ==========================================
+# TASK S3-006: LIBRARY FILTERING & SORTING
+# ==========================================
+
 @router.get("/documents")
 def get_documents(
+    # These Query parameters automatically capture values from the URL like ?status=Ready
     q: Optional[str] = Query(None, description="Search by title"),
     doc_type: Optional[str] = Query(None, alias="type"),
     status: Optional[str] = Query(None),
@@ -303,35 +336,46 @@ def get_documents(
     sort_order: Optional[str] = Query("desc"),
     current_user: str = Depends(get_current_user),
 ):
+    # 1. Fetch absolutely all documents that belong to this user from Supabase
     result = (
         config.supabase.table("documents")
         .select("*")
         .eq("user_email", current_user)
         .execute()
     )
+    # Serialize them into standard Python dictionaries
     documents = [serialize_document(doc) for doc in (result.data or [])]
 
+    # 2. Filter out archived documents based on the boolean query parameters
     if archived_only:
         documents = [doc for doc in documents if doc.get("is_archived")]
     elif not include_archived:
         documents = [doc for doc in documents if not doc.get("is_archived")]
 
+    # 3. Apply standard filters. If a parameter was provided in the URL,
+    # we rebuild the list to only include documents that match that exact parameter.
     if doc_type:
         normalized_type = normalize_document_type_value(doc_type)
         documents = [doc for doc in documents if doc.get("document_type") == normalized_type]
+
     if status:
         documents = [doc for doc in documents if doc.get("status") == status]
+
     if tag:
+        # Converts tags to lowercase for a case-insensitive check
         documents = [
             doc for doc in documents
             if tag.lower() in [item.lower() for item in (doc.get("tags") or [])]
         ]
+
     if job_id is not None:
         documents = [
             doc for doc in documents
             if job_id in (doc.get("linked_job_ids") or [])
         ]
+
     if q:
+        # Free-text search: checks if the search string exists in title, company, or job_title
         needle = q.lower()
         documents = [
             doc for doc in documents
@@ -340,7 +384,9 @@ def get_documents(
             or needle in (doc.get("job_title") or "").lower()
         ]
 
+    # 4. Sorting logic. Reorders the final list based on the chosen column and direction.
     reverse_sort = (sort_order or "desc").lower() == "desc"
+
     if sort_by == "title":
         documents = sorted(
             documents,
@@ -360,12 +406,14 @@ def get_documents(
             reverse=reverse_sort,
         )
     else:
+        # Default fallback: sort by the date it was last updated or created
         documents = sorted(
             documents,
             key=lambda doc: doc.get("updated_at") or doc.get("created_at") or "",
             reverse=reverse_sort,
         )
 
+    # Return the fully filtered and sorted list to the React frontend
     return documents
 
 
@@ -545,17 +593,27 @@ def create_text_document_version(
     }
 
 
+# ==========================================
+# TASK S3-005: DOWNLOAD / EXPORT
+# ==========================================
+
 @router.get("/documents/{document_id}/download")
 def download_document(
     document_id: int,
     version_id: Optional[str] = Query(None),
     current_user: str = Depends(get_current_user),
 ):
+    # 1. Verify ownership
     document = _require_owned_document(document_id, current_user)
+
+    # 2. Extract the specific version the user is requesting (or default to current version)
     version = _version_for_download(document, version_id)
 
+    # 3. Path A: If the document has a binary file attached (like PDF/DOCX)
     if version.get("file_path"):
         try:
+            # Ask Supabase Storage to create a temporary link that expires in 60 seconds
+            # This is vastly more secure and efficient than streaming the file through Python
             response = config.supabase.storage.from_("documents").create_signed_url(
                 version["file_path"],
                 60,
@@ -577,9 +635,12 @@ def download_document(
             "version_id": version.get("id"),
         }
 
+    # 4. Path B: If the document is purely text stored in the database (no attached file)
     if version.get("content"):
         mime_type = version.get("mime_type") or "text/plain"
+        # Encode the text string into a URL format
         encoded_content = quote(version["content"])
+        # Return a Data URI. The browser will instantly convert this string into a downloadable text file.
         return {
             "download_url": f"data:{mime_type};charset=utf-8,{encoded_content}",
             "file_name": version.get("file_name") or "document.txt",
