@@ -641,7 +641,7 @@ def download_document(
         # Encode the text string into a URL format
         encoded_content = quote(version["content"])
         # Return a Data URI. The browser will instantly convert this string into a downloadable
-        #text file.
+        # text file.
         return {
             "download_url": f"data:{mime_type};charset=utf-8,{encoded_content}",
             "file_name": version.get("file_name") or "document.txt",
