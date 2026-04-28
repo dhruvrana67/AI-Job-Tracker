@@ -11,28 +11,62 @@ concurrency:
 jobs:
   deployment-config-check:
     runs-on: ubuntu-latest
+    outputs:
+      can_migrate_db: ${{ steps.flags.outputs.can_migrate_db }}
+      can_deploy_backend: ${{ steps.flags.outputs.can_deploy_backend }}
+      can_deploy_frontend: ${{ steps.flags.outputs.can_deploy_frontend }}
     steps:
       - name: Validate deployment configuration
+        id: flags
         env:
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
           DEPLOY_BACKEND_WEBHOOK: ${{ secrets.DEPLOY_BACKEND_WEBHOOK }}
           DEPLOY_FRONTEND_WEBHOOK: ${{ secrets.DEPLOY_FRONTEND_WEBHOOK }}
           BACKEND_HEALTHCHECK_URL: ${{ secrets.BACKEND_HEALTHCHECK_URL }}
           FRONTEND_HEALTHCHECK_URL: ${{ secrets.FRONTEND_HEALTHCHECK_URL }}
         run: |
           missing=0
-          for name in DEPLOY_BACKEND_WEBHOOK DEPLOY_FRONTEND_WEBHOOK BACKEND_HEALTHCHECK_URL FRONTEND_HEALTHCHECK_URL; do
+          for name in PRODUCTION_DATABASE_URL DEPLOY_BACKEND_WEBHOOK DEPLOY_FRONTEND_WEBHOOK BACKEND_HEALTHCHECK_URL FRONTEND_HEALTHCHECK_URL; do
             if [ -z "${!name}" ]; then
               echo "::warning::$name is not configured yet."
               missing=1
             fi
           done
+          if [ -n "$PRODUCTION_DATABASE_URL" ]; then
+            echo "can_migrate_db=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_migrate_db=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$DEPLOY_BACKEND_WEBHOOK" ] && [ -n "$BACKEND_HEALTHCHECK_URL" ]; then
+            echo "can_deploy_backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_deploy_backend=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$DEPLOY_FRONTEND_WEBHOOK" ] && [ -n "$FRONTEND_HEALTHCHECK_URL" ]; then
+            echo "can_deploy_frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_deploy_frontend=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$missing" -eq 1 ]; then
             echo "Deployment secrets are missing. See docs/deployment.md before enabling production deploys."
           fi
 
-  deploy-backend:
+  migrate-database:
     needs: deployment-config-check
-    if: ${{ secrets.DEPLOY_BACKEND_WEBHOOK != '' && secrets.BACKEND_HEALTHCHECK_URL != '' }}
+    if: ${{ needs.deployment-config-check.outputs.can_migrate_db == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply production migrations
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: ./backend/scripts/apply_migrations.sh
+
+  deploy-backend:
+    needs: [deployment-config-check, migrate-database]
+    if: ${{ always() && needs.deployment-config-check.outputs.can_deploy_backend == 'true' && (needs.migrate-database.result == 'success' || needs.migrate-database.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -55,8 +89,8 @@ jobs:
           exit 1
 
   deploy-frontend:
-    needs: deploy-backend
-    if: ${{ secrets.DEPLOY_FRONTEND_WEBHOOK != '' && secrets.FRONTEND_HEALTHCHECK_URL != '' }}
+    needs: [deployment-config-check, deploy-backend]
+    if: ${{ needs.deploy-backend.result == 'success' && needs.deployment-config-check.outputs.can_deploy_frontend == 'true' }}
     runs-on: ubuntu-latest
     environment: production
     steps:

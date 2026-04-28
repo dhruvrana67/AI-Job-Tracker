@@ -40,29 +40,34 @@ function MetricButton({ label, value, hint, onClick, active = false }) {
   return (
     <button
       type="button"
-      className={`card ${active ? "dashboard-metric-card-active" : ""}`}
+      className={`card dashboard-metric-card ${active ? "dashboard-metric-card-active" : ""}`}
       onClick={onClick}
       aria-pressed={active}
-      style={{
-        minHeight: "110px",
-        textAlign: "left",
-        cursor: "pointer",
-        width: "100%",
-      }}
     >
-      <div style={{ color: "var(--text-muted)", fontSize: "13px", marginBottom: "10px" }}>
-        {label}
-      </div>
-      <div style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-strong)" }}>
-        {value}
-      </div>
+      <div className="dashboard-metric-label">{label}</div>
+      <div className="dashboard-metric-value">{value}</div>
       {hint ? (
-        <div style={{ color: "var(--text-muted)", fontSize: "13px", marginTop: "8px" }}>
-          {hint}
-        </div>
+        <div className="dashboard-metric-hint">{hint}</div>
       ) : null}
     </button>
   );
+}
+
+function formatDays(value) {
+  const numericValue = Number(value ?? 0);
+  if (!Number.isFinite(numericValue) || numericValue <= 0) {
+    return 0;
+  }
+  return Math.max(1, Math.round(numericValue));
+}
+
+function formatDayLabel(value) {
+  const numericValue = Number(value ?? 0);
+  if (!Number.isFinite(numericValue) || numericValue <= 0) {
+    return "0 days";
+  }
+  const rounded = Math.max(1, Math.round(numericValue));
+  return `${rounded} day${rounded === 1 ? "" : "s"}`;
 }
 
 export default function Dashboard() {
@@ -105,6 +110,12 @@ export default function Dashboard() {
   const [sortBy, setSortBy] = useState("activity_desc");
   const [jobView, setJobView] = useState("active");
   const [loadError, setLoadError] = useState("");
+  const [showJobForm, setShowJobForm] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState({
+    stageConversion: false,
+    pipelineVelocity: false,
+    averageTimeInStage: false,
+  });
 
   useEffect(() => {
     if (!token) return;
@@ -154,9 +165,7 @@ export default function Dashboard() {
     };
   }, [token, refresh, jobView]);
 
-  const hasProfileName = Boolean(profileName.trim());
-  const dashboardGreeting = hasProfileName ? "Welcome Back" : "Welcome";
-  const dashboardTitle = hasProfileName ? `${profileName}'s Job Dashboard` : "Job Dashboard";
+  const dashboardTitle = "Job Dashboard";
 
   const filteredJobs = useMemo(() => {
     let nextJobs = [...jobs];
@@ -186,24 +195,56 @@ export default function Dashboard() {
     return sortJobs(nextJobs, sortBy);
   }, [jobs, filterMode, sortBy, jobView]);
 
+  const toggleAnalyticsSection = (key) => {
+    setAnalyticsOpen((current) => ({
+      ...current,
+      [key]: !current[key],
+    }));
+  };
+
+  const visibleTimeInStageEntries = useMemo(() => {
+    const entries = Object.entries(metrics.velocity?.time_in_stage || {});
+    return entries.filter(([stage]) => {
+      if (stage === "Offer") {
+        return (metrics.stage_counts?.offers ?? 0) > 0;
+      }
+      if (stage === "Rejected") {
+        return (metrics.stage_counts?.rejected ?? 0) > 0;
+      }
+      return true;
+    });
+  }, [metrics.velocity?.time_in_stage, metrics.stage_counts?.offers, metrics.stage_counts?.rejected]);
+
   return (
-    <div className="page">
+    <div className="page dashboard-shell">
       <section className="dashboard-hero">
-        <p className="dashboard-hero-kicker">{dashboardGreeting}</p>
         <h1>{dashboardTitle}</h1>
         <p className="dashboard-hero-subtitle">
           Track applications, follow your pipeline, and keep every opportunity in one place.
         </p>
       </section>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          gap: "16px",
-          marginBottom: "24px",
-        }}
-      >
+      <div className="dashboard-action-row">
+        <button
+          type="button"
+          className={showJobForm ? "btn-secondary dashboard-primary-cta" : "btn-primary dashboard-primary-cta"}
+          onClick={() => setShowJobForm((current) => !current)}
+          aria-expanded={showJobForm}
+        >
+          {showJobForm ? "Hide Add Job Form" : "Add a Job"}
+        </button>
+      </div>
+
+      {showJobForm ? (
+        <JobForm
+          onJobCreated={() => {
+            setRefresh((prev) => !prev);
+            setShowJobForm(false);
+          }}
+        />
+      ) : null}
+
+      <div className="dashboard-metrics-grid">
         <MetricButton
           label="Total Jobs"
           value={metrics.stage_counts?.total ?? 0}
@@ -260,111 +301,101 @@ export default function Dashboard() {
         />
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-          gap: "16px",
-          marginBottom: "24px",
-        }}
-      >
-        <div className="card" style={{ display: "grid", gap: "12px" }}>
-          <div>
-            <h2 style={{ marginBottom: "6px" }}>Stage Conversion</h2>
-            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+      <div className="dashboard-analytics-grid">
+        <div className="card analytics-card">
+          <div className="analytics-card-header">
+            <div className="analytics-card-title-row">
+              <h2>Stage Conversion</h2>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => toggleAnalyticsSection("stageConversion")}
+                aria-expanded={analyticsOpen.stageConversion}
+              >
+                {analyticsOpen.stageConversion ? "Hide" : "Show"}
+              </button>
+            </div>
+            <p className="analytics-card-subtitle">
               How often tracked jobs move deeper into the pipeline.
             </p>
           </div>
-          {[
+          {analyticsOpen.stageConversion ? [
             ["Saved to Applied", metrics.stage_conversion?.saved_to_applied],
             ["Applied to Interview", metrics.stage_conversion?.applied_to_interview],
             ["Interview to Offer", metrics.stage_conversion?.interview_to_offer],
           ].map(([label, data]) => (
-            <div
-              key={label}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 12px",
-                borderRadius: "10px",
-                background: "color-mix(in srgb, var(--bg-card) 86%, var(--accent) 14%)",
-              }}
-            >
+            <div key={label} className="analytics-row analytics-row-conversion">
               <div>
-                <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{label}</div>
-                <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                <div className="analytics-row-label">{label}</div>
+                <div className="analytics-row-meta">
                   {data?.completed ?? 0}/{data?.total ?? 0} jobs
                 </div>
               </div>
-              <div style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-strong)" }}>
+              <div className="analytics-row-value analytics-row-value-large">
                 {data?.rate ?? 0}%
               </div>
             </div>
-          ))}
+          )) : null}
         </div>
 
-        <div className="card" style={{ display: "grid", gap: "12px" }}>
-          <div>
-            <h2 style={{ marginBottom: "6px" }}>Pipeline Velocity</h2>
-            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+        <div className="card analytics-card">
+          <div className="analytics-card-header">
+            <div className="analytics-card-title-row">
+              <h2>Pipeline Velocity</h2>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => toggleAnalyticsSection("pipelineVelocity")}
+                aria-expanded={analyticsOpen.pipelineVelocity}
+              >
+                {analyticsOpen.pipelineVelocity ? "Hide" : "Show"}
+              </button>
+            </div>
+            <p className="analytics-card-subtitle">
               Average time between key milestones across your tracked jobs.
             </p>
           </div>
-          {[
+          {analyticsOpen.pipelineVelocity ? [
             ["Saved to Applied", metrics.velocity?.saved_to_applied_avg_days],
             ["Applied to Interview", metrics.velocity?.applied_to_interview_avg_days],
             ["Interview to Offer", metrics.velocity?.interview_to_offer_avg_days],
             ["Response Time", metrics.velocity?.response_avg_days],
           ].map(([label, value]) => (
-            <div
-              key={label}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 12px",
-                borderRadius: "10px",
-                background: "color-mix(in srgb, var(--bg-card) 86%, var(--success) 14%)",
-              }}
-            >
-              <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>{label}</div>
-              <div style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-strong)" }}>
-                {value ?? 0}d
-              </div>
+            <div key={label} className="analytics-row analytics-row-velocity">
+              <div className="analytics-row-label">{label}</div>
+              <div className="analytics-row-value">{formatDays(value)}d</div>
             </div>
-          ))}
+          )) : null}
         </div>
 
-        <div className="card" style={{ display: "grid", gap: "12px" }}>
-          <div>
-            <h2 style={{ marginBottom: "6px" }}>Average Time In Stage</h2>
-            <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
+        <div className="card analytics-card">
+          <div className="analytics-card-header">
+            <div className="analytics-card-title-row">
+              <h2>Average Time In Stage</h2>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => toggleAnalyticsSection("averageTimeInStage")}
+                aria-expanded={analyticsOpen.averageTimeInStage}
+              >
+                {analyticsOpen.averageTimeInStage ? "Hide" : "Show"}
+              </button>
+            </div>
+            <p className="analytics-card-subtitle">
               A quick look at where applications are spending the most time.
             </p>
           </div>
-          {Object.entries(metrics.velocity?.time_in_stage || {}).map(([stage, value]) => (
-            <div
-              key={stage}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 12px",
-                borderBottom: "1px solid var(--border)",
-              }}
-            >
-              <div style={{ color: "var(--text-strong)", fontWeight: 600 }}>{stage}</div>
-              <div style={{ color: "var(--text-muted)" }}>{value} days</div>
+          {analyticsOpen.averageTimeInStage ? visibleTimeInStageEntries.map(([stage, value]) => (
+            <div key={stage} className="analytics-stage-row">
+              <div className="analytics-row-label">{stage}</div>
+              <div className="analytics-row-meta">{formatDayLabel(value)}</div>
             </div>
-          ))}
+          )) : null}
         </div>
       </div>
 
-      <JobForm onJobCreated={() => setRefresh((prev) => !prev)} />
-
-      <div className="card" style={{ marginBottom: "24px" }}>
-        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+      <div className="card dashboard-job-controls">
+        <div className="dashboard-job-controls-row">
           <label className="sr-only" htmlFor="dashboard-sort-by">
             Sort jobs
           </label>
@@ -422,7 +453,7 @@ export default function Dashboard() {
         ) : null}
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div className="dashboard-job-list">
         {filteredJobs.length === 0 ? (
           <p style={{ color: "var(--text-muted)" }}>
             {jobView === "archived"
