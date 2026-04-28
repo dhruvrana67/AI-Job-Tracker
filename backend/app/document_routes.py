@@ -616,7 +616,7 @@ def download_document(
             response = config.supabase.storage.from_("documents").create_signed_url(
                 version["file_path"],
                 60,
-                download=True,
+                {"download": True},
             )
         except Exception as exc:
             raise HTTPException(
