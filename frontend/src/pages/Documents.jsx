@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PageShell from "../components/PageShell";
 import { useAuth } from "../context/AuthContext";
@@ -118,6 +118,7 @@ function DocumentCard({
   onSaveMetadata,
   onSelectVersion,
   onDownload,
+  onOpenOriginal,
   onPreview,
   onRename,
   onDuplicate,
@@ -128,18 +129,41 @@ function DocumentCard({
   onLinkJobChange,
   onLinkJob,
   onUnlinkJob,
+  onPreviewOpenChange,
   isWorking,
 }) {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewResult, setPreviewResult] = useState({ versionId: "", content: "", error: "" });
+  const [previewResult, setPreviewResult] = useState({
+    versionId: "",
+    content: "",
+    previewUrl: "",
+    error: "",
+  });
   const versions = [...(doc.versions || [])].sort((a, b) => (b.version_number || 0) - (a.version_number || 0));
   const activeVersion = versions.find((v) => v.id === selectedVersionId) || doc.current_version || versions[0];
   const linkedJobs = (doc.linked_job_ids || []).map((jid) => jobsById[jid]).filter(Boolean);
   const previewVersionId = activeVersion?.id || "";
   const previewMatchesVersion = previewResult.versionId === previewVersionId;
   const activePreviewText = activeVersion?.content || (previewMatchesVersion ? previewResult.content : "");
+  const activePreviewUrl = previewMatchesVersion ? previewResult.previewUrl : "";
   const showPreviewError = !activeVersion?.content && previewMatchesVersion ? previewResult.error : "";
-  const showPreviewLoading = isPreviewOpen && !activeVersion?.content && !activePreviewText && !showPreviewError;
+  const showPreviewLoading = isPreviewOpen && !activeVersion?.content && !activePreviewText && !activePreviewUrl && !showPreviewError;
+
+  useEffect(() => {
+    onPreviewOpenChange?.(isPreviewOpen);
+    if (isPreviewOpen) {
+      document.body.classList.add("document-preview-open");
+    } else {
+      document.body.classList.remove("document-preview-open");
+    }
+    return () => {
+      document.body.classList.remove("document-preview-open");
+    };
+  }, [isPreviewOpen, onPreviewOpenChange]);
+
+  useEffect(() => {
+    return () => onPreviewOpenChange?.(false);
+  }, [onPreviewOpenChange]);
 
   useEffect(() => {
     if (!isPreviewOpen) return undefined;
@@ -159,9 +183,14 @@ function DocumentCard({
     let cancelled = false;
 
     onPreview(doc.id, requestVersionId)
-      .then((content) => {
+      .then((previewData) => {
         if (!cancelled) {
-          setPreviewResult({ versionId: requestVersionId, content: content || "", error: "" });
+          setPreviewResult({
+            versionId: requestVersionId,
+            content: previewData?.content || "",
+            previewUrl: previewData?.preview_url || "",
+            error: "",
+          });
         }
       })
       .catch((err) => {
@@ -169,6 +198,7 @@ function DocumentCard({
           setPreviewResult({
             versionId: requestVersionId,
             content: "",
+            previewUrl: "",
             error: err.message || "Could not load preview.",
           });
         }
@@ -347,6 +377,21 @@ function DocumentCard({
             <div className="document-preview-body">
               {activePreviewText ? (
                 <pre>{activePreviewText}</pre>
+              ) : activePreviewUrl ? (
+                <div className="document-preview-embed-wrap">
+                  <object
+                    data={activePreviewUrl}
+                    type="application/pdf"
+                    className="document-preview-embed"
+                    aria-label={`Preview ${doc.title}`}
+                  >
+                    <iframe
+                      title={`Preview ${doc.title}`}
+                      src={activePreviewUrl}
+                      className="document-preview-embed"
+                    />
+                  </object>
+                </div>
               ) : showPreviewLoading ? (
                 <p className="document-preview-empty">Converting document to text preview...</p>
               ) : showPreviewError ? (
@@ -362,6 +407,16 @@ function DocumentCard({
               <button type="button" className="btn-secondary" onClick={() => setIsPreviewOpen(false)}>
                 Close
               </button>
+              {activeVersion?.file_path ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => onOpenOriginal(doc.id, activeVersion?.id)}
+                  disabled={isWorking || !activeVersion}
+                >
+                  Open Original
+                </button>
+              ) : null}
               <button type="button" onClick={() => onDownload(doc.id, activeVersion?.id)} disabled={isWorking || !activeVersion}>
                 Download
               </button>
@@ -508,6 +563,7 @@ function LibraryTab({ token, jobsById }) {
   const [pendingVersionFiles, setPendingVersionFiles] = useState({});
   const [pendingVersionNotes, setPendingVersionNotes] = useState({});
   const [pendingLinkJobs, setPendingLinkJobs] = useState({});
+  const [isAnyPreviewOpen, setIsAnyPreviewOpen] = useState(false);
 
   function showStatus(message, isError = false) {
     setStatusMsg(message);
@@ -681,15 +737,35 @@ function LibraryTab({ token, jobsById }) {
     }
   }
 
-  async function handlePreview(docId, versionId) {
+  async function handleOpenOriginal(docId, versionId) {
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const params = new URLSearchParams();
+      if (versionId) params.set("version_id", versionId);
+      params.set("inline", "true");
+      const res = await fetch(`${API_BASE}/documents/${docId}/download?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not open original file.");
+      window.open(data.download_url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      showStatus(err.message || "Could not open original file.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  const handlePreview = useCallback(async (docId, versionId) => {
     const qs = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
     const res = await fetch(`${API_BASE}/documents/${docId}/preview${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Preview failed.");
-    return data.content || "";
-  }
+    return data;
+  }, [token]);
 
   // ── Version upload ───────────────────────────────────────────────────────────
   async function handleUploadVersion(docId) {
@@ -768,7 +844,7 @@ function LibraryTab({ token, jobsById }) {
   }
 
   return (
-    <div className="documents-library">
+    <div className={`documents-library ${isAnyPreviewOpen ? "preview-open" : ""}`}>
       <StatusBanner message={statusMsg} isError={statusError} />
 
       <div className="documents-results">
@@ -852,6 +928,7 @@ function LibraryTab({ token, jobsById }) {
                 onSaveMetadata={handleSaveMetadata}
                 onSelectVersion={(id, vid) => setSelectedVersions((p) => ({ ...p, [id]: vid }))}
                 onDownload={handleDownload}
+                onOpenOriginal={handleOpenOriginal}
                 onPreview={handlePreview}
                 onRename={handleRename}
                 onDuplicate={handleDuplicate}
@@ -862,6 +939,7 @@ function LibraryTab({ token, jobsById }) {
                 onLinkJobChange={(id, v) => setPendingLinkJobs((p) => ({ ...p, [id]: v }))}
                 onLinkJob={handleLinkJob}
                 onUnlinkJob={handleUnlinkJob}
+                onPreviewOpenChange={setIsAnyPreviewOpen}
                 isWorking={isWorking}
               />
             ))

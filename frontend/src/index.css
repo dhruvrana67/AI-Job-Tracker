@@ -1042,7 +1042,6 @@ button.btn-danger {
   position: absolute;
   inset: 0;
   background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(4px);
 }
 
 .document-preview-dialog {
@@ -1093,6 +1092,39 @@ button.btn-danger {
   overflow: auto;
   padding: 24px;
   background: color-mix(in srgb, var(--bg-card) 94%, var(--accent) 6%);
+}
+
+.document-preview-embed-wrap {
+  width: 100%;
+  min-height: 62vh;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid color-mix(in srgb, var(--border) 82%, var(--accent) 18%);
+}
+
+.document-preview-embed {
+  width: 100%;
+  min-height: 62vh;
+  border: 0;
+  display: block;
+  background: var(--bg-card);
+}
+
+body.document-preview-open {
+  overflow: hidden;
+}
+
+.documents-library.preview-open .document-card {
+  transition: none;
+}
+
+.documents-library.preview-open .document-card:hover,
+.documents-library.preview-open .document-card:focus-within {
+  transform: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    var(--shadow-sm);
 }
 
 .document-preview-body pre {
