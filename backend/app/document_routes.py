@@ -98,7 +98,7 @@ class DocumentJobLinkRequest(BaseModel):
     job_id: int
 
 
-@router.get("/documents/{document_id}")
+@router.get("/{document_id}")
 def get_document(document_id: int, current_user: str = Depends(get_current_user)):
     document = _require_owned_document(document_id, current_user)
     return serialize_document(document)
@@ -108,7 +108,7 @@ def get_document(document_id: int, current_user: str = Depends(get_current_user)
 # TASK S3-008: ARCHIVE AND RESTORE
 # ==========================================
 
-@router.post("/documents/{document_id}/archive")
+@router.post("/{document_id}/archive")
 def archive_document(document_id: int, current_user: str = Depends(get_current_user)):
     # 1. Verify that the user making the request actually owns the document
     _require_owned_document(document_id, current_user, columns="user_email")
@@ -134,7 +134,7 @@ def archive_document(document_id: int, current_user: str = Depends(get_current_u
     }
 
 
-@router.post("/documents/{document_id}/restore")
+@router.post("/{document_id}/restore")
 def restore_document(document_id: int, current_user: str = Depends(get_current_user)):
     # 1. Verify ownership before allowing restoration
     _require_owned_document(document_id, current_user, columns="user_email")
@@ -164,7 +164,7 @@ def restore_document(document_id: int, current_user: str = Depends(get_current_u
 # TASK S3-007: RENAME AND DUPLICATE
 # ==========================================
 
-@router.put("/documents/{document_id}/rename")
+@router.put("/{document_id}/rename")
 def rename_document(
     document_id: int,
     payload: DocumentRenameRequest,
@@ -192,26 +192,7 @@ def rename_document(
     }
 
 
-@router.post("/documents/{document_id}/duplicate")
-def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
-    # 1. Fetch the original document from the database (also verifying ownership)
-    original_doc = _require_owned_document(document_id, current_user)
-
-    # 2. Use the team's custom utility function to copy the original document's
-    # data while resetting things like ID, timestamps, and prepending "Copy of" to the title
-    duplicate_data = build_duplicate_document(original_doc, current_user)
-
-    # 3. Insert this newly generated copy into the database as a brand-new row
-    result = config.supabase.table("documents").insert(duplicate_data).execute()
-
-    return {
-        "message": "Document duplicated successfully",
-        "document": serialize_document(result.data[0]),
-    }
-
-
-
-@router.put("/documents/{document_id}/metadata")
+@router.put("/{document_id}/metadata")
 def update_document_metadata(
     document_id: int,
     payload: DocumentMetadataRequest,
@@ -247,7 +228,25 @@ def update_document_metadata(
     }
 
 
-@router.post("/documents/{document_id}/link")
+@router.post("/{document_id}/duplicate")
+def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Fetch the original document from the database (also verifying ownership)
+    original_doc = _require_owned_document(document_id, current_user)
+
+    # 2. Use the team's custom utility function to copy the original document's
+    # data while resetting things like ID, timestamps, and prepending "Copy of" to the title
+    duplicate_data = build_duplicate_document(original_doc, current_user)
+
+    # 3. Insert this newly generated copy into the database as a brand-new row
+    result = config.supabase.table("documents").insert(duplicate_data).execute()
+
+    return {
+        "message": "Document duplicated successfully",
+        "document": serialize_document(result.data[0]),
+    }
+
+
+@router.post("/{document_id}/link")
 def link_document_to_job(
     document_id: int,
     payload: DocumentJobLinkRequest,
@@ -287,7 +286,7 @@ def link_document_to_job(
     }
 
 
-@router.post("/documents/{document_id}/unlink")
+@router.post("/{document_id}/unlink")
 def unlink_document_from_job(
     document_id: int,
     payload: DocumentJobLinkRequest,
@@ -323,7 +322,7 @@ def unlink_document_from_job(
 # TASK S3-006: LIBRARY FILTERING & SORTING
 # ==========================================
 
-@router.get("/documents")
+@router.get("")
 def get_documents(
     # These Query parameters automatically capture values from the URL like ?status=Ready
     q: Optional[str] = Query(None, description="Search by title"),
@@ -389,36 +388,19 @@ def get_documents(
     reverse_sort = (sort_order or "desc").lower() == "desc"
 
     if sort_by == "title":
-        documents = sorted(
-            documents,
-            key=lambda doc: (doc.get("title") or "").lower(),
-            reverse=reverse_sort,
-        )
+        documents = sorted(documents, key=lambda doc: (doc.get("title") or "").lower(), reverse=reverse_sort)
     elif sort_by == "status":
-        documents = sorted(
-            documents,
-            key=lambda doc: (doc.get("status") or "").lower(),
-            reverse=reverse_sort,
-        )
+        documents = sorted(documents, key=lambda doc: (doc.get("status") or "").lower(), reverse=reverse_sort)
     elif sort_by == "type":
-        documents = sorted(
-            documents,
-            key=lambda doc: (doc.get("document_type") or "").lower(),
-            reverse=reverse_sort,
-        )
+        documents = sorted(documents, key=lambda doc: (doc.get("document_type") or "").lower(), reverse=reverse_sort)
     else:
         # Default fallback: sort by the date it was last updated or created
-        documents = sorted(
-            documents,
-            key=lambda doc: doc.get("updated_at") or doc.get("created_at") or "",
-            reverse=reverse_sort,
-        )
+        documents = sorted(documents, key=lambda doc: doc.get("updated_at") or doc.get("created_at") or "", reverse=reverse_sort)
 
-    # Return the fully filtered and sorted list to the React frontend
     return documents
 
 
-@router.post("/documents/upload")
+@router.post("/upload")
 async def upload_document(
     file: UploadFile = File(...),
     title: str = Form(...),
@@ -485,7 +467,7 @@ async def upload_document(
     }
 
 
-@router.post("/documents/{document_id}/versions")
+@router.post("/{document_id}/versions")
 async def upload_document_version(
     document_id: int,
     file: UploadFile = File(...),
@@ -547,7 +529,7 @@ async def upload_document_version(
     }
 
 
-@router.post("/documents/{document_id}/versions/text")
+@router.post("/{document_id}/versions/text")
 def create_text_document_version(
     document_id: int,
     payload: DocumentTextVersionRequest,
@@ -598,7 +580,7 @@ def create_text_document_version(
 # TASK S3-005: DOWNLOAD / EXPORT
 # ==========================================
 
-@router.get("/documents/{document_id}/download")
+@router.get("/{document_id}/download")
 def download_document(
     document_id: int,
     version_id: Optional[str] = Query(None),
@@ -641,8 +623,7 @@ def download_document(
         mime_type = version.get("mime_type") or "text/plain"
         # Encode the text string into a URL format
         encoded_content = quote(version["content"])
-        # Return a Data URI. The browser will instantly convert this string into a downloadable
-        # text file.
+        # Return a Data URI. The browser will instantly convert this string into a downloadable text file.
         return {
             "download_url": f"data:{mime_type};charset=utf-8,{encoded_content}",
             "file_name": version.get("file_name") or "document.txt",
