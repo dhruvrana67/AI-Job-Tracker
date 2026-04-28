@@ -1,10 +1,39 @@
 import httpx
+import zipfile
+from io import BytesIO
 from fastapi.testclient import TestClient
 from main import app
 from app import ai_helpers, config
+from app.document_routes import _extract_text_preview
 from app.schemas import ResumeDraftRequest
 
 client = TestClient(app)
+
+
+class DummyUpload:
+    def __init__(self, filename: str):
+        self.filename = filename
+
+
+def _make_docx_bytes(text: str) -> bytes:
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body>"
+        "</w:document>"
+    )
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as docx:
+        docx.writestr("word/document.xml", xml)
+    return buffer.getvalue()
+
+
+def test_extract_text_preview_supports_txt_and_docx_uploads():
+    assert _extract_text_preview(DummyUpload("notes.txt"), b"Hello from txt") == "Hello from txt"
+    assert (
+        _extract_text_preview(DummyUpload("resume.docx"), _make_docx_bytes("Hello from docx"))
+        == "Hello from docx"
+    )
 
 
 def register_and_login(email: str, password: str = "Password1"):
