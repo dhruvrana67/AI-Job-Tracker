@@ -98,7 +98,7 @@ class DocumentJobLinkRequest(BaseModel):
     job_id: int
 
 
-@router.get("/{document_id}")
+@router.get("/documents/{document_id}")
 def get_document(document_id: int, current_user: str = Depends(get_current_user)):
     document = _require_owned_document(document_id, current_user)
     return serialize_document(document)
@@ -108,7 +108,7 @@ def get_document(document_id: int, current_user: str = Depends(get_current_user)
 # TASK S3-008: ARCHIVE AND RESTORE
 # ==========================================
 
-@router.post("/{document_id}/archive")
+@router.post("/documents/{document_id}/archive")
 def archive_document(document_id: int, current_user: str = Depends(get_current_user)):
     # 1. Verify that the user making the request actually owns the document
     _require_owned_document(document_id, current_user, columns="user_email")
@@ -134,7 +134,7 @@ def archive_document(document_id: int, current_user: str = Depends(get_current_u
     }
 
 
-@router.post("/{document_id}/restore")
+@router.post("/documents/{document_id}/restore")
 def restore_document(document_id: int, current_user: str = Depends(get_current_user)):
     # 1. Verify ownership before allowing restoration
     _require_owned_document(document_id, current_user, columns="user_email")
@@ -164,7 +164,7 @@ def restore_document(document_id: int, current_user: str = Depends(get_current_u
 # TASK S3-007: RENAME AND DUPLICATE
 # ==========================================
 
-@router.put("/{document_id}/rename")
+@router.put("/documents/{document_id}/rename")
 def rename_document(
     document_id: int,
     payload: DocumentRenameRequest,
@@ -192,7 +192,7 @@ def rename_document(
     }
 
 
-@router.put("/{document_id}/metadata")
+@router.put("/documents/{document_id}/metadata")
 def update_document_metadata(
     document_id: int,
     payload: DocumentMetadataRequest,
@@ -228,7 +228,7 @@ def update_document_metadata(
     }
 
 
-@router.post("/{document_id}/duplicate")
+@router.post("/documents/{document_id}/duplicate")
 def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
     # 1. Fetch the original document from the database (also verifying ownership)
     original_doc = _require_owned_document(document_id, current_user)
@@ -246,7 +246,7 @@ def duplicate_document(document_id: int, current_user: str = Depends(get_current
     }
 
 
-@router.post("/{document_id}/link")
+@router.post("/documents/{document_id}/link")
 def link_document_to_job(
     document_id: int,
     payload: DocumentJobLinkRequest,
@@ -286,7 +286,7 @@ def link_document_to_job(
     }
 
 
-@router.post("/{document_id}/unlink")
+@router.post("/documents/{document_id}/unlink")
 def unlink_document_from_job(
     document_id: int,
     payload: DocumentJobLinkRequest,
@@ -322,7 +322,7 @@ def unlink_document_from_job(
 # TASK S3-006: LIBRARY FILTERING & SORTING
 # ==========================================
 
-@router.get("")
+@router.get("/documents")
 def get_documents(
     # These Query parameters automatically capture values from the URL like ?status=Ready
     q: Optional[str] = Query(None, description="Search by title"),
@@ -391,32 +391,32 @@ def get_documents(
         documents = sorted(
             documents,
             key=lambda doc: (doc.get("title") or "").lower(),
-            reverse=reverse_sort,
+            reverse=reverse_sort
         )
     elif sort_by == "status":
         documents = sorted(
             documents,
             key=lambda doc: (doc.get("status") or "").lower(),
-            reverse=reverse_sort,
+            reverse=reverse_sort
         )
     elif sort_by == "type":
         documents = sorted(
             documents,
             key=lambda doc: (doc.get("document_type") or "").lower(),
-            reverse=reverse_sort,
+            reverse=reverse_sort
         )
     else:
         # Default fallback: sort by the date it was last updated or created
         documents = sorted(
             documents,
             key=lambda doc: doc.get("updated_at") or doc.get("created_at") or "",
-            reverse=reverse_sort,
+            reverse=reverse_sort
         )
 
     return documents
 
 
-@router.post("/upload")
+@router.post("/documents/upload")
 async def upload_document(
     file: UploadFile = File(...),
     title: str = Form(...),
@@ -483,7 +483,7 @@ async def upload_document(
     }
 
 
-@router.post("/{document_id}/versions")
+@router.post("/documents/{document_id}/versions")
 async def upload_document_version(
     document_id: int,
     file: UploadFile = File(...),
@@ -545,7 +545,7 @@ async def upload_document_version(
     }
 
 
-@router.post("/{document_id}/versions/text")
+@router.post("/documents/{document_id}/versions/text")
 def create_text_document_version(
     document_id: int,
     payload: DocumentTextVersionRequest,
@@ -596,7 +596,7 @@ def create_text_document_version(
 # TASK S3-005: DOWNLOAD / EXPORT
 # ==========================================
 
-@router.get("/{document_id}/download")
+@router.get("/documents/{document_id}/download")
 def download_document(
     document_id: int,
     version_id: Optional[str] = Query(None),
