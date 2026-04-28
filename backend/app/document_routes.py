@@ -731,30 +731,54 @@ def preview_document(
     }
 
 
+# ==========================================
+# TASK S3-005: DOWNLOAD / EXPORT
+# ==========================================
+
 @router.get("/documents/{document_id}/download")
 def download_document(
     document_id: int,
     version_id: Optional[str] = Query(None),
-    inline: bool = Query(False),
     current_user: str = Depends(get_current_user),
 ):
-    doc = _get_owned_document(document_id, current_user)
-    serialized = serialize_document(doc)
-    version = _find_version(serialized, version_id)
+    # 1. Verify ownership
+    doc_record = _get_owned_document(document_id, current_user)
+    serialized = serialize_document(doc_record)
 
-    # File stored in Supabase Storage — return a signed URL
+    # 2. Extract the specific version the user is requesting (or default to current version)
+    if version_id:
+        version = next(
+            (v for v in serialized.get("versions", []) if v.get("id") == version_id),
+            None,
+        )
+        if not version:
+            raise HTTPException(status_code=404, detail="Document version not found")
+    else:
+        version = serialized.get("current_version")
+        if not version:
+            raise HTTPException(status_code=404, detail="No version found for this document")
+
+    # 3. Path A: If the document has a binary file attached (like PDF/DOCX)
     if version.get("file_path"):
         try:
-            options = {"download": not inline}
+            # Grab the actual human-readable file name from the database version
+            actual_file_name = version.get("file_name") or "document.pdf"
+
+            # Pass the actual_file_name instead of True so the browser downloads it correctly
             response = config.supabase.storage.from_("documents").create_signed_url(
-                version["file_path"], 60, options=options
+                version["file_path"],
+                60,
+                {"download": actual_file_name},
             )
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Could not generate download link: {exc}")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to generate download link: {str(exc)}",
+            )
 
         signed_url = response.get("signedURL")
         if not signed_url:
-            raise HTTPException(status_code=500, detail="Failed to generate download link.")
+            raise HTTPException(status_code=500, detail="Failed to generate download link")
 
         return {
             "download_url": signed_url,
@@ -762,14 +786,16 @@ def download_document(
             "version_id": version.get("id"),
         }
 
-    # Text-only version — encode as a data URI for direct browser download
+    # 4. Path B: If the document is purely text stored in the database
     if version.get("content"):
-        mime = version.get("mime_type") or "text/plain"
-        encoded = quote(version["content"])
+        mime_type = version.get("mime_type") or "text/plain"
+
+        encoded_content = quote(version["content"])
+
         return {
-            "download_url": f"data:{mime};charset=utf-8,{encoded}",
+            "download_url": f"data:{mime_type};charset=utf-8,{encoded_content}",
             "file_name": version.get("file_name") or "document.txt",
             "version_id": version.get("id"),
         }
 
-    raise HTTPException(status_code=404, detail="No file content found for this version.")
+    raise HTTPException(status_code=404, detail="No file found for this document version")
