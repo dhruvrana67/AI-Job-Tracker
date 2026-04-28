@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE } from "../lib/api";
 
 export default function JobForm({ onJobCreated }) {
   const { token } = useAuth();
@@ -28,7 +29,7 @@ export default function JobForm({ onJobCreated }) {
     }
 
     try {
-      const res = await fetch("http://127.0.0.1:8000/jobs", {
+      const res = await fetch(`${API_BASE}/jobs`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

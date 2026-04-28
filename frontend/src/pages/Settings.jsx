@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useNavigate } from "react-router-dom";
 import PageShell from "../components/PageShell";
+import { API_BASE } from "../lib/api";
 
 export default function Settings() {
   const { token, logout } = useAuth();
@@ -27,7 +28,7 @@ export default function Settings() {
     }
 
     try {
-      const res = await fetch("http://127.0.0.1:8000/settings/password", {
+      const res = await fetch(`${API_BASE}/settings/password`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ current_password: passwords.current, new_password: passwords.newPass }),

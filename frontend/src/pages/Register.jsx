@@ -3,8 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthShell from "../components/AuthShell";
 import AuthLogo from "../components/AuthLogo";
-
-const API_BASE = "http://127.0.0.1:8000"; 
+import { API_BASE } from "../lib/api";
 
 export default function Register() {
   const [email, setEmail] = useState("");
