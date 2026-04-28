@@ -659,6 +659,7 @@ def preview_document(
     if version.get("content"):
         return {
             "content": version["content"],
+            "preview_url": "",
             "file_name": version.get("file_name") or "document",
             "version_id": version.get("id"),
         }
@@ -673,13 +674,23 @@ def preview_document(
 
     content = _extract_text_by_filename(version.get("file_name") or "", file_bytes)
     if not content:
-        raise HTTPException(
-            status_code=404,
-            detail=(
-                "Could not extract text from this file. Scanned PDFs or image-only "
-                "documents may need OCR."
-            ),
-        )
+        try:
+            response = config.supabase.storage.from_("documents").create_signed_url(
+                version["file_path"], 60, options={"download": False}
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not generate preview link: {exc}")
+
+        signed_url = response.get("signedURL")
+        if not signed_url:
+            raise HTTPException(status_code=500, detail="Failed to generate preview link.")
+
+        return {
+            "content": "",
+            "preview_url": signed_url,
+            "file_name": version.get("file_name") or "document",
+            "version_id": version.get("id"),
+        }
 
     versions = serialized.get("versions") or []
     updated_versions = []
@@ -696,6 +707,7 @@ def preview_document(
     config.supabase.table("documents").update(updates).eq("id", document_id).execute()
     return {
         "content": content,
+        "preview_url": "",
         "file_name": version.get("file_name") or "document",
         "version_id": version.get("id"),
     }
@@ -705,6 +717,7 @@ def preview_document(
 def download_document(
     document_id: int,
     version_id: Optional[str] = Query(None),
+    inline: bool = Query(False),
     current_user: str = Depends(get_current_user),
 ):
     doc = _get_owned_document(document_id, current_user)
@@ -714,8 +727,9 @@ def download_document(
     # File stored in Supabase Storage — return a signed URL
     if version.get("file_path"):
         try:
+            options = {"download": not inline}
             response = config.supabase.storage.from_("documents").create_signed_url(
-                version["file_path"], 60, options={"download": True}
+                version["file_path"], 60, options=options
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Could not generate download link: {exc}")
