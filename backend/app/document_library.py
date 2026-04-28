@@ -129,7 +129,12 @@ def _normalize_versions(document: Dict[str, Any]) -> List[Dict[str, Any]]:
             entry["content"] = entry.get("content") or ""
             entry["source"] = entry.get("source") or "upload"
             entry["notes"] = (entry.get("notes") or "").strip()
-            entry["created_at"] = entry.get("created_at") or document.get("created_at") or utc_now_iso()
+
+            # Formatted to prevent line length from exceeding 100 characters
+            entry["created_at"] = (
+                entry.get("created_at") or document.get("created_at") or utc_now_iso()
+            )
+
             entry["created_by"] = entry.get("created_by") or document.get("user_email") or ""
 
             if not entry["file_name"]:
@@ -319,7 +324,13 @@ def build_duplicate_document(original: Dict[str, Any], current_user: str) -> Dic
         linked_job_ids=source.get("linked_job_ids") or [],
         tracked_job_id=source.get("tracked_job_id"),
     )
-    # Preserve job context text fields from the original
-    for field in ("job_title", "company", "location", "description", "requirements", "additional_context"):
+
+    # Formatted to prevent line length from exceeding 100 characters
+    fields_to_copy = (
+        "job_title", "company", "location",
+        "description", "requirements", "additional_context"
+    )
+    for field in fields_to_copy:
         record[field] = source.get(field) or ""
+
     return record
