@@ -192,6 +192,25 @@ def rename_document(
     }
 
 
+@router.post("/documents/{document_id}/duplicate")
+def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
+    # 1. Fetch the original document from the database (also verifying ownership)
+    original_doc = _require_owned_document(document_id, current_user)
+
+    # 2. Use the team's custom utility function to copy the original document's
+    # data while resetting things like ID, timestamps, and prepending "Copy of" to the title
+    duplicate_data = build_duplicate_document(original_doc, current_user)
+
+    # 3. Insert this newly generated copy into the database as a brand-new row
+    result = config.supabase.table("documents").insert(duplicate_data).execute()
+
+    return {
+        "message": "Document duplicated successfully",
+        "document": serialize_document(result.data[0]),
+    }
+
+
+
 @router.put("/documents/{document_id}/metadata")
 def update_document_metadata(
     document_id: int,
@@ -224,24 +243,6 @@ def update_document_metadata(
 
     return {
         "message": "Document metadata updated successfully",
-        "document": serialize_document(result.data[0]),
-    }
-
-
-@router.post("/documents/{document_id}/duplicate")
-def duplicate_document(document_id: int, current_user: str = Depends(get_current_user)):
-    # 1. Fetch the original document from the database (also verifying ownership)
-    original_doc = _require_owned_document(document_id, current_user)
-
-    # 2. Use the team's custom utility function to copy the original document's
-    # data while resetting things like ID, timestamps, and prepending "Copy of" to the title
-    duplicate_data = build_duplicate_document(original_doc, current_user)
-
-    # 3. Insert this newly generated copy into the database as a brand-new row
-    result = config.supabase.table("documents").insert(duplicate_data).execute()
-
-    return {
-        "message": "Document duplicated successfully",
         "document": serialize_document(result.data[0]),
     }
 
