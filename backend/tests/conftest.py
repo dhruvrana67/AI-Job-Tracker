@@ -155,6 +155,9 @@ class FakeStorageBucket:
         suffix = "?download=1" if wants_download else ""
         return {"signedURL": f"https://storage.test/{path}{suffix}"}
 
+    def download(self, path):
+        return self.files.get(path, {}).get("file", b"")
+
 
 class FakeStorage:
     def __init__(self):

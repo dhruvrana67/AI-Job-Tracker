@@ -15,12 +15,15 @@ const DOCUMENT_TYPES = [
 ];
 
 const DOCUMENT_STATUSES = ["Draft", "Ready", "Submitted", "Reference"];
+const DOCUMENT_TYPE_LABELS = DOCUMENT_TYPES.reduce((acc, type) => {
+  acc[type.value] = type.label;
+  return acc;
+}, {});
 
 const DEFAULT_UPLOAD_FORM = {
   title: "",
   type: "resume",
   status: "Draft",
-  tags: "",
   jobId: "",
   versionNotes: "Initial upload",
 };
@@ -29,7 +32,6 @@ const DEFAULT_FILTERS = {
   q: "",
   type: "all",
   status: "all",
-  tag: "",
   sortBy: "updated_at",
   sortOrder: "desc",
   view: "active",
@@ -116,6 +118,7 @@ function DocumentCard({
   onSaveMetadata,
   onSelectVersion,
   onDownload,
+  onPreview,
   onRename,
   onDuplicate,
   onArchiveToggle,
@@ -127,38 +130,127 @@ function DocumentCard({
   onUnlinkJob,
   isWorking,
 }) {
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [previewResult, setPreviewResult] = useState({ versionId: "", content: "", error: "" });
   const versions = [...(doc.versions || [])].sort((a, b) => (b.version_number || 0) - (a.version_number || 0));
   const activeVersion = versions.find((v) => v.id === selectedVersionId) || doc.current_version || versions[0];
+  const linkedJobs = (doc.linked_job_ids || []).map((jid) => jobsById[jid]).filter(Boolean);
+  const previewVersionId = activeVersion?.id || "";
+  const previewMatchesVersion = previewResult.versionId === previewVersionId;
+  const activePreviewText = activeVersion?.content || (previewMatchesVersion ? previewResult.content : "");
+  const showPreviewError = !activeVersion?.content && previewMatchesVersion ? previewResult.error : "";
+  const showPreviewLoading = isPreviewOpen && !activeVersion?.content && !activePreviewText && !showPreviewError;
+
+  useEffect(() => {
+    if (!isPreviewOpen) return undefined;
+    function handleKeyDown(e) {
+      if (e.key === "Escape") setIsPreviewOpen(false);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isPreviewOpen]);
+
+  useEffect(() => {
+    if (!isPreviewOpen || activeVersion?.content) {
+      return undefined;
+    }
+
+    const requestVersionId = activeVersion?.id || "";
+    let cancelled = false;
+
+    onPreview(doc.id, requestVersionId)
+      .then((content) => {
+        if (!cancelled) {
+          setPreviewResult({ versionId: requestVersionId, content: content || "", error: "" });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPreviewResult({
+            versionId: requestVersionId,
+            content: "",
+            error: err.message || "Could not load preview.",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPreviewOpen, activeVersion?.id, activeVersion?.content, doc.id, onPreview]);
 
   return (
-    <div className="card" style={{ display: "grid", gap: 18 }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
-        <div style={{ display: "grid", gap: 4 }}>
-          <h2 style={{ marginBottom: 0 }}>{doc.title}</h2>
-          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>
-            {doc.document_type || "document"} &bull; {doc.status} &bull; Updated {formatDate(doc.updated_at)}
+    <article className="document-card">
+      <div className="document-card-main">
+        <div className="document-card-title-block">
+          <div className="document-card-badges">
+            <span>{DOCUMENT_TYPE_LABELS[doc.document_type] || "Document"}</span>
+            <span>{doc.status || "Draft"}</span>
+            {doc.is_archived && <span>Archived</span>}
           </div>
-          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>
-            {doc.version_count || 0} version{doc.version_count === 1 ? "" : "s"}
-            {doc.is_archived ? " • Archived" : ""}
+          <h2>{doc.title}</h2>
+          <div className="document-card-meta">
+            <span>Updated {formatDate(doc.updated_at)}</span>
+            <span>{doc.version_count || 0} version{doc.version_count === 1 ? "" : "s"}</span>
+            <span>{linkedJobs.length || 0} linked job{linkedJobs.length === 1 ? "" : "s"}</span>
           </div>
+          {doc.tags?.length > 0 && (
+            <div className="document-tag-row">
+              {doc.tags.map((tag) => (
+                <span key={`${doc.id}-${tag}`}>#{tag}</span>
+              ))}
+            </div>
+          )}
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="btn-secondary" onClick={() => onRename(doc)} disabled={isWorking}>Rename</button>
-          <button type="button" className="btn-secondary" onClick={() => onDuplicate(doc.id)} disabled={isWorking}>Duplicate</button>
-          <button type="button" onClick={() => onArchiveToggle(doc)} disabled={isWorking}>
+
+        <div className="document-card-actions">
+          <button type="button" className="btn-secondary" onClick={() => setIsPreviewOpen(true)} disabled={!activeVersion}>
+            View
+          </button>
+          <button type="button" onClick={() => onDownload(doc.id, activeVersion?.id)} disabled={isWorking || !activeVersion}>
+            Download
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onRename(doc)} disabled={isWorking}>
+            Rename
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onDuplicate(doc.id)} disabled={isWorking}>
+            Duplicate
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => onArchiveToggle(doc)} disabled={isWorking}>
             {doc.is_archived ? "Restore" : "Archive"}
           </button>
         </div>
       </div>
 
-      {/* Three-column grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 18 }}>
+      <div className="document-version-bar">
+        <label>
+          Version
+          <select
+            value={activeVersion?.id || ""}
+            onChange={(e) => onSelectVersion(doc.id, e.target.value)}
+            disabled={versions.length === 0}
+          >
+            {versions.length === 0 ? (
+              <option value="">No versions</option>
+            ) : (
+              versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {`v${v.version_number} - ${formatDate(v.created_at)}`}
+                </option>
+              ))
+            )}
+          </select>
+        </label>
+        <div className="document-version-summary">
+          <strong>{activeVersion?.file_name || "No file attached"}</strong>
+          <span>{activeVersion?.notes || "No notes for this version."}</span>
+        </div>
+      </div>
 
-        {/* Metadata column */}
-        <div style={{ display: "grid", gap: 10 }}>
-          <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>Metadata</div>
+      <div className="document-card-details">
+        <details>
+          <summary>Details</summary>
+          <div className="document-detail-grid">
           <label>
             Type
             <select
@@ -181,48 +273,15 @@ function DocumentCard({
               ))}
             </select>
           </label>
-          <label>
-            Tags
-            <input
-              value={metadataDraft?.tags ?? (doc.tags || []).join(", ")}
-              onChange={(e) => onMetadataChange(doc.id, "tags", e.target.value)}
-              placeholder="resume, spring, interview"
-            />
-          </label>
-          <button type="button" className="btn-secondary" onClick={() => onSaveMetadata(doc.id)} disabled={isWorking}>
-            Save Metadata
-          </button>
-        </div>
+            <button type="button" className="btn-secondary" onClick={() => onSaveMetadata(doc.id)} disabled={isWorking}>
+              Save Details
+            </button>
+          </div>
+        </details>
 
-        {/* Version history column */}
-        <div style={{ display: "grid", gap: 10 }}>
-          <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>Version History</div>
-          <label>
-            Version
-            <select
-              value={activeVersion?.id || ""}
-              onChange={(e) => onSelectVersion(doc.id, e.target.value)}
-            >
-              {versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {`v${v.version_number} • ${formatDate(v.created_at)}`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>{activeVersion?.file_name || "No file attached"}</div>
-          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>{activeVersion?.notes || "No notes for this version."}</div>
-          {activeVersion?.content && (
-            <textarea readOnly rows={5} value={activeVersion.content} style={{ resize: "vertical" }} />
-          )}
-          <button type="button" onClick={() => onDownload(doc.id, activeVersion?.id)} disabled={isWorking}>
-            Download Version
-          </button>
-        </div>
-
-        {/* Job links + new version column */}
-        <div style={{ display: "grid", gap: 10 }}>
-          <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>Job Links</div>
+        <details>
+          <summary>Jobs & New Version</summary>
+          <div className="document-detail-grid">
           <label>
             Link To Job
             <select value={pendingLinkJobId || ""} onChange={(e) => onLinkJobChange(doc.id, e.target.value)}>
@@ -233,11 +292,11 @@ function DocumentCard({
             </select>
           </label>
           <button type="button" className="btn-secondary" onClick={() => onLinkJob(doc.id)} disabled={isWorking || !pendingLinkJobId}>
-            Link Document
+              Link Job
           </button>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <div className="document-linked-jobs">
             {(doc.linked_job_ids || []).length === 0 ? (
-              <span style={{ color: "var(--text-muted)", fontSize: 14 }}>Not linked to any job.</span>
+                <span>Not linked to any job.</span>
             ) : (
               doc.linked_job_ids.map((jid) => (
                 <button
@@ -246,7 +305,6 @@ function DocumentCard({
                   className="btn-secondary"
                   onClick={() => onUnlinkJob(doc.id, jid)}
                   disabled={isWorking}
-                  style={{ padding: "4px 10px" }}
                 >
                   {jobsById[jid] ? `${jobsById[jid].title} ×` : `Job ${jid} ×`}
                 </button>
@@ -254,8 +312,8 @@ function DocumentCard({
             )}
           </div>
 
-          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10, display: "grid", gap: 8 }}>
-            <div style={{ fontWeight: 600, color: "var(--text-strong)", fontSize: 14 }}>Upload New Version</div>
+            <div className="document-version-upload">
+              <strong>Upload New Version</strong>
             <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => onVersionFileChange(doc.id, e.target.files?.[0] || null)} />
             <input
               value={pendingVersionNotes || ""}
@@ -267,34 +325,175 @@ function DocumentCard({
             </button>
           </div>
         </div>
+        </details>
       </div>
 
-      {/* Tags */}
-      {doc.tags?.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {doc.tags.map((tag) => (
-            <span
-              key={`${doc.id}-${tag}`}
-              style={{
-                padding: "5px 10px",
-                borderRadius: 999,
-                background: "color-mix(in srgb, var(--bg-card) 84%, var(--accent) 16%)",
-                color: "var(--text-strong)",
-                fontSize: 13,
-              }}
-            >
-              #{tag}
-            </span>
-          ))}
+      {isPreviewOpen && (
+        <div className="document-preview-modal" role="dialog" aria-modal="true" aria-labelledby={`document-preview-title-${doc.id}`}>
+          <div className="document-preview-backdrop" onClick={() => setIsPreviewOpen(false)} />
+          <div className="document-preview-dialog">
+            <div className="document-preview-modal-header">
+              <div>
+                <h2 id={`document-preview-title-${doc.id}`}>{doc.title}</h2>
+                <p>
+                  {activeVersion?.file_name || "Selected version"} · Updated {formatDate(activeVersion?.created_at || doc.updated_at)}
+                </p>
+              </div>
+              <button type="button" className="document-preview-close" onClick={() => setIsPreviewOpen(false)} aria-label="Close preview">
+                ×
+              </button>
+            </div>
+
+            <div className="document-preview-body">
+              {activePreviewText ? (
+                <pre>{activePreviewText}</pre>
+              ) : showPreviewLoading ? (
+                <p className="document-preview-empty">Converting document to text preview...</p>
+              ) : showPreviewError ? (
+                <p className="document-preview-empty">{showPreviewError}</p>
+              ) : (
+                <p className="document-preview-empty">
+                  Text preview is not available for this version. Download the original file to view it.
+                </p>
+              )}
+            </div>
+
+            <div className="document-preview-footer">
+              <button type="button" className="btn-secondary" onClick={() => setIsPreviewOpen(false)}>
+                Close
+              </button>
+              <button type="button" onClick={() => onDownload(doc.id, activeVersion?.id)} disabled={isWorking || !activeVersion}>
+                Download
+              </button>
+            </div>
+          </div>
         </div>
       )}
+    </article>
+  );
+}
+
+// ─── Upload Tab ───────────────────────────────────────────────────────────────
+
+function UploadTab({ token, jobs, onUploaded }) {
+  const [uploadForm, setUploadForm] = useState(DEFAULT_UPLOAD_FORM);
+  const [uploadFile, setUploadFile] = useState(null);
+  const [isWorking, setIsWorking] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [statusError, setStatusError] = useState(false);
+
+  function showStatus(message, isError = false) {
+    setStatusMsg(message);
+    setStatusError(isError);
+  }
+
+  async function handleUpload(e) {
+    e.preventDefault();
+    if (!uploadFile) return showStatus("Choose a file before uploading.", true);
+
+    setIsWorking(true);
+    showStatus("");
+    const form = new FormData();
+    form.append("file", uploadFile);
+    form.append("title", uploadForm.title);
+    form.append("type", uploadForm.type);
+    form.append("status", uploadForm.status);
+    form.append("tags", "");
+    form.append("version_notes", uploadForm.versionNotes);
+    if (uploadForm.jobId) form.append("job_id", uploadForm.jobId);
+
+    try {
+      const res = await fetch(`${API_BASE}/documents/upload`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Upload failed.");
+      setUploadForm(DEFAULT_UPLOAD_FORM);
+      setUploadFile(null);
+      showStatus(data.message || "Document uploaded.");
+      onUploaded();
+    } catch (err) {
+      showStatus(err.message || "Upload failed.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  return (
+    <div className="documents-library">
+      <StatusBanner message={statusMsg} isError={statusError} />
+
+      <form className="card documents-upload-card" onSubmit={handleUpload}>
+        <div className="documents-section-heading">
+          <h2 style={{ marginBottom: 6 }}>Upload To Library</h2>
+          <p style={{ color: "var(--text-muted)", fontSize: 14 }}>
+            Add a resume, cover letter, portfolio, certificate, or note to your reusable library.
+          </p>
+        </div>
+
+        <div className="documents-upload-grid">
+          <label>
+            Title
+            <input
+              value={uploadForm.title}
+              onChange={(e) => setUploadForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Spring Resume v2"
+              required
+            />
+          </label>
+
+          <label>
+            Type
+            <select value={uploadForm.type} onChange={(e) => setUploadForm((p) => ({ ...p, type: e.target.value }))}>
+              {DOCUMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </label>
+
+          <label>
+            Status
+            <select value={uploadForm.status} onChange={(e) => setUploadForm((p) => ({ ...p, status: e.target.value }))}>
+              {DOCUMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+
+          <label>
+            Link To Job
+            <select value={uploadForm.jobId} onChange={(e) => setUploadForm((p) => ({ ...p, jobId: e.target.value }))}>
+              <option value="">No job link</option>
+              {jobs.map((job) => (
+                <option key={job.id} value={job.id}>{job.title} at {job.company}</option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Version Note
+            <input
+              value={uploadForm.versionNotes}
+              onChange={(e) => setUploadForm((p) => ({ ...p, versionNotes: e.target.value }))}
+              placeholder="Initial upload"
+            />
+          </label>
+
+          <label>
+            File
+            <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
+          </label>
+        </div>
+
+        <div className="documents-upload-actions">
+          <button type="submit" disabled={isWorking}>{isWorking ? "Uploading..." : "Upload Document"}</button>
+        </div>
+      </form>
     </div>
   );
 }
 
 // ─── Library Tab ──────────────────────────────────────────────────────────────
 
-function LibraryTab({ token, jobs, jobsById }) {
+function LibraryTab({ token, jobsById }) {
   const [documents, setDocuments] = useState([]);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [isLoading, setIsLoading] = useState(true);
@@ -302,10 +501,6 @@ function LibraryTab({ token, jobs, jobsById }) {
   const [statusMsg, setStatusMsg] = useState("");
   const [statusError, setStatusError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  // Upload form state
-  const [uploadForm, setUploadForm] = useState(DEFAULT_UPLOAD_FORM);
-  const [uploadFile, setUploadFile] = useState(null);
 
   // Per-document UI state
   const [metadataDrafts, setMetadataDrafts] = useState({});
@@ -333,7 +528,6 @@ function LibraryTab({ token, jobs, jobsById }) {
         if (filters.q.trim()) params.set("q", filters.q.trim());
         if (filters.type !== "all") params.set("type", filters.type);
         if (filters.status !== "all") params.set("status", filters.status);
-        if (filters.tag.trim()) params.set("tag", filters.tag.trim());
         params.set("sort_by", filters.sortBy);
         params.set("sort_order", filters.sortOrder);
         if (filters.view === "archived") params.set("archived_only", "true");
@@ -352,7 +546,7 @@ function LibraryTab({ token, jobs, jobsById }) {
     }
     if (token) fetchDocuments();
     return () => ctrl.abort();
-  }, [token, filters.q, filters.type, filters.status, filters.tag, filters.sortBy, filters.sortOrder, filters.view, refreshKey]);
+  }, [token, filters.q, filters.type, filters.status, filters.sortBy, filters.sortOrder, filters.view, refreshKey]);
 
   // Sync per-document draft state when list changes
   useEffect(() => {
@@ -375,41 +569,6 @@ function LibraryTab({ token, jobs, jobsById }) {
       return next;
     });
   }, [documents]);
-
-  // ── Upload document ──────────────────────────────────────────────────────────
-  async function handleUpload(e) {
-    e.preventDefault();
-    if (!uploadFile) return showStatus("Choose a file before uploading.", true);
-
-    setIsWorking(true);
-    showStatus("");
-    const form = new FormData();
-    form.append("file", uploadFile);
-    form.append("title", uploadForm.title);
-    form.append("type", uploadForm.type);
-    form.append("status", uploadForm.status);
-    form.append("tags", uploadForm.tags);
-    form.append("version_notes", uploadForm.versionNotes);
-    if (uploadForm.jobId) form.append("job_id", uploadForm.jobId);
-
-    try {
-      const res = await fetch(`${API_BASE}/documents/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Upload failed.");
-      setUploadForm(DEFAULT_UPLOAD_FORM);
-      setUploadFile(null);
-      showStatus(data.message || "Document uploaded.");
-      refresh();
-    } catch (err) {
-      showStatus(err.message || "Upload failed.", true);
-    } finally {
-      setIsWorking(false);
-    }
-  }
 
   // ── Metadata ─────────────────────────────────────────────────────────────────
   function handleMetadataChange(docId, field, value) {
@@ -522,6 +681,16 @@ function LibraryTab({ token, jobs, jobsById }) {
     }
   }
 
+  async function handlePreview(docId, versionId) {
+    const qs = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+    const res = await fetch(`${API_BASE}/documents/${docId}/preview${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Preview failed.");
+    return data.content || "";
+  }
+
   // ── Version upload ───────────────────────────────────────────────────────────
   async function handleUploadVersion(docId) {
     const file = pendingVersionFiles[docId];
@@ -599,86 +768,19 @@ function LibraryTab({ token, jobs, jobsById }) {
   }
 
   return (
-    <div style={{ display: "grid", gap: 20 }}>
+    <div className="documents-library">
       <StatusBanner message={statusMsg} isError={statusError} />
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 340px) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
-
-        {/* Upload form */}
-        <form className="card" style={{ display: "grid", gap: 12 }} onSubmit={handleUpload}>
-          <div>
-            <h2 style={{ marginBottom: 6 }}>Upload To Library</h2>
+      <div className="documents-results">
+        <div className="card documents-filter-card">
+          <div className="documents-section-heading">
+            <h2 style={{ marginBottom: 0 }}>Library</h2>
             <p style={{ color: "var(--text-muted)", fontSize: 14 }}>
-              Upload resumes, cover letters, portfolios, and notes into your reusable library.
+              Search, sort, and open a document when you need to update details or versions.
             </p>
           </div>
 
-          <label>
-            Title
-            <input
-              value={uploadForm.title}
-              onChange={(e) => setUploadForm((p) => ({ ...p, title: e.target.value }))}
-              placeholder="Spring Resume v2"
-              required
-            />
-          </label>
-
-          <label>
-            Type
-            <select value={uploadForm.type} onChange={(e) => setUploadForm((p) => ({ ...p, type: e.target.value }))}>
-              {DOCUMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
-          </label>
-
-          <label>
-            Status
-            <select value={uploadForm.status} onChange={(e) => setUploadForm((p) => ({ ...p, status: e.target.value }))}>
-              {DOCUMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-
-          <label>
-            Tags
-            <input
-              value={uploadForm.tags}
-              onChange={(e) => setUploadForm((p) => ({ ...p, tags: e.target.value }))}
-              placeholder="spring, backend, onsite"
-            />
-          </label>
-
-          <label>
-            Link To Job
-            <select value={uploadForm.jobId} onChange={(e) => setUploadForm((p) => ({ ...p, jobId: e.target.value }))}>
-              <option value="">No job link</option>
-              {jobs.map((job) => (
-                <option key={job.id} value={job.id}>{job.title} at {job.company}</option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            Version Note
-            <input
-              value={uploadForm.versionNotes}
-              onChange={(e) => setUploadForm((p) => ({ ...p, versionNotes: e.target.value }))}
-              placeholder="Initial upload"
-            />
-          </label>
-
-          <label>
-            File
-            <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
-          </label>
-
-          <button type="submit" disabled={isWorking}>{isWorking ? "Uploading..." : "Upload Document"}</button>
-        </form>
-
-        {/* Filters + results */}
-        <div style={{ display: "grid", gap: 16 }}>
-          <div className="card" style={{ display: "grid", gap: 12 }}>
-            <h2 style={{ marginBottom: 0 }}>Library Filters</h2>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+          <div className="documents-filter-grid">
               <label>
                 Search
                 <input value={filters.q} onChange={(e) => setFilter("q", e.target.value)} placeholder="Title, company..." />
@@ -698,10 +800,6 @@ function LibraryTab({ token, jobs, jobsById }) {
                 </select>
               </label>
               <label>
-                Tag
-                <input value={filters.tag} onChange={(e) => setFilter("tag", e.target.value)} placeholder="interview" />
-              </label>
-              <label>
                 Sort By
                 <select value={filters.sortBy} onChange={(e) => setFilter("sortBy", e.target.value)}>
                   <option value="updated_at">Updated date</option>
@@ -719,7 +817,7 @@ function LibraryTab({ token, jobs, jobsById }) {
               </label>
             </div>
 
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div className="documents-view-actions">
               <button type="button" className={filters.view === "active" ? "" : "btn-secondary"} onClick={() => setFilter("view", "active")}>
                 Active Library
               </button>
@@ -754,6 +852,7 @@ function LibraryTab({ token, jobs, jobsById }) {
                 onSaveMetadata={handleSaveMetadata}
                 onSelectVersion={(id, vid) => setSelectedVersions((p) => ({ ...p, [id]: vid }))}
                 onDownload={handleDownload}
+                onPreview={handlePreview}
                 onRename={handleRename}
                 onDuplicate={handleDuplicate}
                 onArchiveToggle={handleArchiveToggle}
@@ -767,7 +866,6 @@ function LibraryTab({ token, jobs, jobsById }) {
               />
             ))
           )}
-        </div>
       </div>
     </div>
   );
@@ -1095,6 +1193,10 @@ export default function Documents() {
     setLibraryKey((k) => k + 1);
   }
 
+  function handleUploadSaved() {
+    setLibraryKey((k) => k + 1);
+  }
+
   return (
     <PageShell
       title="Documents"
@@ -1107,13 +1209,18 @@ export default function Documents() {
           <button type="button" className={activeTab === "library" ? "" : "btn-secondary"} onClick={() => setActiveTab("library")} aria-pressed={activeTab === "library"}>
             Library
           </button>
+          <button type="button" className={activeTab === "upload" ? "" : "btn-secondary"} onClick={() => setActiveTab("upload")} aria-pressed={activeTab === "upload"}>
+            Upload
+          </button>
           <button type="button" className={activeTab === "studio" ? "" : "btn-secondary"} onClick={() => setActiveTab("studio")} aria-pressed={activeTab === "studio"}>
             AI Draft Studio
           </button>
         </div>
 
         {activeTab === "library" ? (
-          <LibraryTab key={libraryKey} token={token} jobs={jobs} jobsById={jobsById} />
+          <LibraryTab key={libraryKey} token={token} jobsById={jobsById} />
+        ) : activeTab === "upload" ? (
+          <UploadTab token={token} jobs={jobs} onUploaded={handleUploadSaved} />
         ) : (
           <StudioTab token={token} jobs={jobs} profile={profile} onSaved={handleDraftSaved} />
         )}

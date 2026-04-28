@@ -1,5 +1,8 @@
 import os
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
+from io import BytesIO
 from typing import Optional
 from urllib.parse import quote
 
@@ -93,6 +96,106 @@ def _validate_file(file: UploadFile, data: bytes) -> None:
             status_code=400,
             detail="File exceeds the 5 MB size limit.",
         )
+
+
+def _extract_text_by_filename(filename: str, data: bytes) -> str:
+    _, ext = os.path.splitext(filename or "")
+    ext = ext.lower()
+    if ext == ".pdf":
+        return _extract_pdf_text(data)
+    if ext == ".docx":
+        return _extract_docx_text(data)
+    if ext == ".txt":
+        return _decode_text_file(data)
+    return ""
+
+
+def _extract_text_preview(file: UploadFile, data: bytes) -> str:
+    return _extract_text_by_filename(file.filename or "", data)
+
+
+def _decode_text_file(data: bytes) -> str:
+    for encoding in ("utf-8", "utf-16", "latin-1"):
+        try:
+            return data.decode(encoding).strip()
+        except UnicodeDecodeError:
+            continue
+    return ""
+
+
+def _extract_pdf_text(data: bytes) -> str:
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return ""
+
+    try:
+        reader = PdfReader(BytesIO(data))
+        pages = [(page.extract_text() or "").strip() for page in reader.pages]
+    except Exception:
+        return ""
+
+    return "\n\n".join(page for page in pages if page).strip()
+
+
+def _extract_docx_text(data: bytes) -> str:
+    try:
+        with zipfile.ZipFile(BytesIO(data)) as docx:
+            document_xml = docx.read("word/document.xml")
+    except (KeyError, zipfile.BadZipFile):
+        return ""
+
+    try:
+        root = ET.fromstring(document_xml)
+    except ET.ParseError:
+        return ""
+
+    namespace = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    paragraphs = []
+    for paragraph in root.findall(".//w:p", namespace):
+        text_parts = [
+            node.text
+            for node in paragraph.findall(".//w:t", namespace)
+            if node.text
+        ]
+        text = "".join(text_parts).strip()
+        if text:
+            paragraphs.append(text)
+
+    return "\n\n".join(paragraphs).strip()
+
+
+def _storage_download_bytes(path: str) -> bytes:
+    response = config.supabase.storage.from_("documents").download(path)
+    if isinstance(response, bytes):
+        return response
+    if isinstance(response, bytearray):
+        return bytes(response)
+    if hasattr(response, "content"):
+        return response.content
+    if isinstance(response, dict):
+        data = response.get("data") or response.get("file") or response.get("content")
+        if isinstance(data, bytes):
+            return data
+        if isinstance(data, bytearray):
+            return bytes(data)
+    return b""
+
+
+def _find_version(serialized: dict, version_id: Optional[str]) -> dict:
+    if version_id:
+        version = next(
+            (v for v in serialized.get("versions", []) if v.get("id") == version_id),
+            None,
+        )
+        if not version:
+            raise HTTPException(status_code=404, detail="Version not found.")
+        return version
+
+    version = serialized.get("current_version")
+    if not version:
+        raise HTTPException(status_code=404, detail="No version available for this document.")
+    return version
 
 
 # ──────────────────────────────────────────────
@@ -208,6 +311,7 @@ async def upload_document(
 
     file_bytes = await file.read()
     _validate_file(file, file_bytes)
+    preview_text = _extract_text_preview(file, file_bytes)
 
     # Validate job ownership before linking
     linked_job_ids = []
@@ -225,7 +329,14 @@ async def upload_document(
             file_options={"content-type": file.content_type},
         )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Storage upload failed: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Storage upload failed. If Supabase reports a row-level security error, "
+                "set SUPABASE_SERVICE_ROLE_KEY in the backend environment. "
+                f"Original error: {exc}"
+            ),
+        )
 
     # Build version and document records
     v1 = build_version(
@@ -236,6 +347,7 @@ async def upload_document(
         file_path=storage_path,
         mime_type=file.content_type or "",
         size_bytes=len(file_bytes),
+        content=preview_text,
         source="upload",
         notes=version_notes or "Initial upload",
     )
@@ -271,6 +383,7 @@ async def upload_new_version(
     doc = serialize_document(_get_owned_document(document_id, current_user))
     file_bytes = await file.read()
     _validate_file(file, file_bytes)
+    preview_text = _extract_text_preview(file, file_bytes)
 
     _, ext = os.path.splitext(file.filename or "")
     storage_path = f"{current_user}/{document_id}/{uuid.uuid4()}{ext}"
@@ -281,7 +394,14 @@ async def upload_new_version(
             file_options={"content-type": file.content_type},
         )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Storage upload failed: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Storage upload failed. If Supabase reports a row-level security error, "
+                "set SUPABASE_SERVICE_ROLE_KEY in the backend environment. "
+                f"Original error: {exc}"
+            ),
+        )
 
     next_num = (doc.get("latest_version_number") or 0) + 1
     new_version = build_version(
@@ -292,6 +412,7 @@ async def upload_new_version(
         file_path=storage_path,
         mime_type=file.content_type or "",
         size_bytes=len(file_bytes),
+        content=preview_text,
         source="upload",
         notes=notes or "Uploaded a new version",
     )
@@ -303,7 +424,7 @@ async def upload_new_version(
         "file_name": new_version["file_name"],
         "mime_type": new_version["mime_type"],
         "size_bytes": new_version["size_bytes"],
-        "content": "",
+        "content": preview_text,
         "updated_at": utc_now_iso(),
     }
     if status:
@@ -525,6 +646,61 @@ def unlink_from_job(
 # Download / Export
 # ──────────────────────────────────────────────
 
+@router.get("/documents/{document_id}/preview")
+def preview_document(
+    document_id: int,
+    version_id: Optional[str] = Query(None),
+    current_user: str = Depends(get_current_user),
+):
+    doc = _get_owned_document(document_id, current_user)
+    serialized = serialize_document(doc)
+    version = _find_version(serialized, version_id)
+
+    if version.get("content"):
+        return {
+            "content": version["content"],
+            "file_name": version.get("file_name") or "document",
+            "version_id": version.get("id"),
+        }
+
+    if not version.get("file_path"):
+        raise HTTPException(status_code=404, detail="No preview content found for this version.")
+
+    try:
+        file_bytes = _storage_download_bytes(version["file_path"])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load document file: {exc}")
+
+    content = _extract_text_by_filename(version.get("file_name") or "", file_bytes)
+    if not content:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Could not extract text from this file. Scanned PDFs or image-only "
+                "documents may need OCR."
+            ),
+        )
+
+    versions = serialized.get("versions") or []
+    updated_versions = []
+    for item in versions:
+        next_item = dict(item)
+        if next_item.get("id") == version.get("id"):
+            next_item["content"] = content
+        updated_versions.append(next_item)
+
+    updates = {"versions": updated_versions, "updated_at": utc_now_iso()}
+    if serialized.get("current_version_id") == version.get("id"):
+        updates["content"] = content
+
+    config.supabase.table("documents").update(updates).eq("id", document_id).execute()
+    return {
+        "content": content,
+        "file_name": version.get("file_name") or "document",
+        "version_id": version.get("id"),
+    }
+
+
 @router.get("/documents/{document_id}/download")
 def download_document(
     document_id: int,
@@ -533,19 +709,7 @@ def download_document(
 ):
     doc = _get_owned_document(document_id, current_user)
     serialized = serialize_document(doc)
-
-    # Find the requested version (or fall back to current)
-    if version_id:
-        version = next(
-            (v for v in serialized.get("versions", []) if v.get("id") == version_id),
-            None,
-        )
-        if not version:
-            raise HTTPException(status_code=404, detail="Version not found.")
-    else:
-        version = serialized.get("current_version")
-        if not version:
-            raise HTTPException(status_code=404, detail="No version available for this document.")
+    version = _find_version(serialized, version_id)
 
     # File stored in Supabase Storage — return a signed URL
     if version.get("file_path"):

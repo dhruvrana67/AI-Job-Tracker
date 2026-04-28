@@ -7,7 +7,7 @@
 
 ## Required environment variables
 - Frontend: `VITE_API_BASE`
-- Backend: `SUPABASE_URL`, `SUPABASE_KEY`, `SECRET_KEY`, `GEMINI_API_KEY`
+- Backend: `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SECRET_KEY`, `GEMINI_API_KEY`
 
 ## Production rollout
 1. Apply the SQL files in `backend/migrations` in order.

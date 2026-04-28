@@ -6,6 +6,7 @@
 3. Add backend secrets:
    - `SUPABASE_URL`
    - `SUPABASE_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` for backend Supabase Storage uploads
    - `SECRET_KEY`
    - `GEMINI_API_KEY`
 4. Install backend dependencies:
