@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE } from "../lib/api";
 
 const EMPTY_EXPERIENCE = {
   title: "",
@@ -299,7 +300,7 @@ export default function Profile() {
   }, [profile]);
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/profile", {
+    fetch(`${API_BASE}/profile`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => res.json())
@@ -322,7 +323,7 @@ export default function Profile() {
   }, [token]);
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/skills", {
+    fetch(`${API_BASE}/skills`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => res.json())
@@ -371,7 +372,7 @@ export default function Profile() {
     setSaveError("");
     setSectionFeedback(section, "saving", "Saving...");
 
-    const response = await fetch("http://127.0.0.1:8000/profile", {
+    const response = await fetch(`${API_BASE}/profile`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify(nextProfile),
@@ -405,7 +406,7 @@ export default function Profile() {
       return true;
     }
 
-    const response = await fetch("http://127.0.0.1:8000/skills", {
+    const response = await fetch(`${API_BASE}/skills`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ name: normalizedSkill }),

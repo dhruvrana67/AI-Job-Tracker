@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import JobCard from "../components/JobCard";
 import { useAuth } from "../context/AuthContext";
-
-const API_BASE = "http://127.0.0.1:8000";
+import { API_BASE } from "../lib/api";
 
 function textValue(value) {
   return (value || "").toString().toLowerCase();
