@@ -194,7 +194,9 @@ export default function JobDetail() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isGeneratingResearch, setIsGeneratingResearch] = useState(false);
   const [isSavingResearch, setIsSavingResearch] = useState(false);
+  const [isGeneratingPrep, setIsGeneratingPrep] = useState(false);
   const [isLinkingDocument, setIsLinkingDocument] = useState(false);
+  const [prepStatus, setPrepStatus] = useState("");
 
   const normalizeJob = (jobData) => ({
     ...defaultForm,
@@ -358,6 +360,10 @@ export default function JobDetail() {
     Boolean((form.title || "").trim()) &&
     Boolean((form.company || "").trim()) &&
     !isGeneratingResearch;
+  const canGeneratePrep =
+    Boolean((form.title || "").trim()) &&
+    Boolean((form.company || "").trim()) &&
+    !isGeneratingPrep;
   const linkedDocumentVisibility = useMemo(
     () =>
       linkedDocuments.reduce(
@@ -393,6 +399,9 @@ export default function JobDetail() {
     setSaved(false);
     if (event.target.name === "company_research_prompt") {
       setResearchStatus("");
+    }
+    if (["interview_prep_notes", "interview_story_bank", "interview_questions_to_ask"].includes(event.target.name)) {
+      setPrepStatus("");
     }
     setForm((prev) => ({
       ...prev,
@@ -562,6 +571,46 @@ export default function JobDetail() {
       setError(err.message);
     } finally {
       setIsSavingResearch(false);
+    }
+  };
+
+  const handleGenerateInterviewPrep = async () => {
+    setIsGeneratingPrep(true);
+    setError("");
+    setPrepStatus("");
+
+    try {
+      const response = await fetch(`${API_BASE}/jobs/${id}/interview-prep`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          prompt_context: form.interview_prep_notes || "",
+        }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not generate interview preparation notes.");
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        interview_prep_notes: data.interview_prep_notes ?? prev.interview_prep_notes,
+        interview_story_bank: data.interview_story_bank ?? prev.interview_story_bank,
+        interview_questions_to_ask:
+          data.interview_questions_to_ask ?? prev.interview_questions_to_ask,
+      }));
+      setPrepStatus(data.message || "Interview preparation notes generated and saved.");
+      setSaved(true);
+      fetchJobData();
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsGeneratingPrep(false);
     }
   };
 
@@ -944,13 +993,27 @@ export default function JobDetail() {
           </div>
 
           <div className="card">
-            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Interview Prep</h2>
+            <h2 style={{ fontSize: "1.1rem", marginBottom: "16px" }}>Interview Preparation Notes</h2>
             <div className="form-group">
-              <label>Prep Strategy</label>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleGenerateInterviewPrep}
+                disabled={!canGeneratePrep}
+              >
+                {isGeneratingPrep ? "Generating..." : "Generate Interview Prep Notes"}
+              </button>
+              {prepStatus ? (
+                <p role="status" className="research-status">
+                  {prepStatus}
+                </p>
+              ) : null}
+
+              <label>Preparation Notes</label>
               <textarea
                 name="interview_prep_notes"
-                rows="4"
-                placeholder="What themes should you emphasize? Which role risks should you address?"
+                rows="6"
+                placeholder="Capture preparation strategy, role-specific focus points, and reminders before the interview."
                 value={form.interview_prep_notes || ""}
                 onChange={handleChange}
               />
@@ -974,7 +1037,7 @@ export default function JobDetail() {
               />
 
               <button type="button" className="btn-primary" style={{ width: "100%", marginTop: "15px" }} onClick={handleSubmit}>
-                Save Interview Prep
+                Save Interview Preparation Notes
               </button>
             </div>
           </div>

@@ -14,6 +14,8 @@ from app.schemas import (
     CompanyResearchNotesRequest,
     CompanyResearchResponse,
     DashboardMetricsResponse,
+    InterviewPrepRequest,
+    InterviewPrepResponse,
     Job,
     JobPosting,
 )
@@ -469,6 +471,97 @@ def _generate_company_research_notes(job: dict, prompt_context: str) -> str:
     return _build_local_company_research(job, prompt_context)
 
 
+def _extract_section(text: str, heading: str) -> str:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip().lower() == heading.lower():
+            start = index + 1
+            break
+    if start is None:
+        return ""
+
+    collected = []
+    for line in lines[start:]:
+        stripped = line.strip()
+        if stripped and stripped.endswith(":") and len(stripped.split()) <= 5:
+            break
+        if stripped in {"Preparation Notes", "Story Bank", "Questions To Ask"}:
+            break
+        collected.append(line)
+
+    return "\n".join(collected).strip()
+
+
+def _build_local_interview_prep(job: dict, prompt_context: str) -> dict:
+    prep_notes = "\n".join(
+        [
+            "Preparation Notes",
+            "",
+            f"- Lead with why this {job.get('title', 'role')} aligns with your strengths.",
+            "- Anchor two examples to the core requirements from the job post.",
+            "- Prepare one concise risk/mitigation story that shows ownership and follow-through.",
+            f"- Candidate focus: {prompt_context.strip() or 'General interview readiness.'}",
+        ]
+    )
+    story_bank = "\n".join(
+        [
+            "Story Bank",
+            "",
+            "- STAR Story 1: A project where you delivered under a tight timeline.",
+            "- STAR Story 2: A time you resolved ambiguity with clear communication.",
+            "- STAR Story 3: A technical challenge and how you measured outcomes.",
+        ]
+    )
+    questions_to_ask = "\n".join(
+        [
+            "Questions To Ask",
+            "",
+            "- What does success look like in the first 90 days?",
+            "- Which projects are the highest priority for this role this quarter?",
+            "- How does the team balance speed, quality, and ownership?",
+        ]
+    )
+    return {
+        "interview_prep_notes": prep_notes,
+        "interview_story_bank": story_bank,
+        "interview_questions_to_ask": questions_to_ask,
+    }
+
+
+def _generate_interview_prep_content(job: dict, prompt_context: str) -> dict:
+    prompt = (
+        "Create interview preparation content for a candidate.\n"
+        "Return plain text only with three exact section headers:\n"
+        "Preparation Notes\nStory Bank\nQuestions To Ask\n"
+        "Each section should contain concise bullet points.\n"
+        "Do not invent factual claims that are not grounded in the prompt.\n\n"
+        f"Company: {job.get('company', '')}\n"
+        f"Role: {job.get('title', '')}\n"
+        f"Location: {job.get('location', '')}\n"
+        f"Job details: {(job.get('job_details') or '').strip()}\n"
+        f"Requirements: {(job.get('job_requirements') or '').strip()}\n"
+        f"Candidate focus: {prompt_context.strip() or 'General interview preparation.'}"
+    )
+
+    try:
+        generated = ai_helpers._generate_text_with_gemini(prompt).strip()
+        if generated:
+            prep_notes = _extract_section(generated, "Preparation Notes")
+            story_bank = _extract_section(generated, "Story Bank")
+            questions = _extract_section(generated, "Questions To Ask")
+            if prep_notes and story_bank and questions:
+                return {
+                    "interview_prep_notes": prep_notes,
+                    "interview_story_bank": story_bank,
+                    "interview_questions_to_ask": questions,
+                }
+    except HTTPException:
+        pass
+
+    return _build_local_interview_prep(job, prompt_context)
+
+
 def _fetch_source(url: str, source: str) -> List[JobPosting]:
     with httpx.Client(timeout=20.0, follow_redirects=True) as client:
         response = client.get(url, headers={"Accept": "application/json"})
@@ -908,6 +1001,41 @@ def update_company_research_notes(
     return CompanyResearchResponse(
         message="Company research notes saved successfully.",
         notes=saved_job.get("company_research_notes") or "",
+        job=saved_job,
+    )
+
+
+@router.post("/jobs/{job_id}/interview-prep", response_model=InterviewPrepResponse)
+def generate_interview_prep(
+    job_id: int,
+    payload: InterviewPrepRequest,
+    current_user: str = Depends(get_current_user),
+):
+    job = require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+    )
+    generated = _generate_interview_prep_content(job, payload.prompt_context)
+    update_payload = {
+        "interview_prep_notes": generated["interview_prep_notes"],
+        "interview_story_bank": generated["interview_story_bank"],
+        "interview_questions_to_ask": generated["interview_questions_to_ask"],
+        "updated_at": utc_now_iso(),
+    }
+    result = (
+        config.supabase.table("jobs")
+        .update(update_payload)
+        .eq("id", job_id)
+        .execute()
+    )
+    saved_job = result.data[0] if result.data else {**job, **update_payload}
+    return InterviewPrepResponse(
+        message="Interview preparation notes generated successfully.",
+        interview_prep_notes=saved_job.get("interview_prep_notes") or "",
+        interview_story_bank=saved_job.get("interview_story_bank") or "",
+        interview_questions_to_ask=saved_job.get("interview_questions_to_ask") or "",
         job=saved_job,
     )
 
