@@ -126,8 +126,14 @@ def save_draft(
             versions=[initial_version],
             linked_job_ids=[payload.tracked_job_id] if payload.tracked_job_id is not None else [],
             tracked_job_id=payload.tracked_job_id,
-            job_context=job_context,
         )
+        # Persist job context fields alongside the versioned draft.
+        document_record["job_title"] = job_context.get("job_title", "")
+        document_record["company"] = job_context.get("company", "")
+        document_record["location"] = job_context.get("location", "")
+        document_record["description"] = job_context.get("description", "")
+        document_record["requirements"] = job_context.get("requirements", "")
+        document_record["additional_context"] = job_context.get("additional_context", "")
         result = ai_helpers.config.supabase.table("documents").insert(document_record).execute()
     except Exception as primary_exc:
         legacy_document = ai_helpers._legacy_saved_document_payload(
@@ -137,6 +143,14 @@ def save_draft(
             tracked_job_id=payload.tracked_job_id,
             job_context=job_context,
         )
+        # Ensure not-null schema fields are present for older payload shape.
+        legacy_document["document_type"] = payload.document_type
+        legacy_document["doc_type"] = payload.document_type
+        legacy_document["type"] = payload.document_type
+        legacy_document["status"] = "Draft"
+        legacy_document["tags"] = ["ai-generated"]
+        legacy_document["is_archived"] = False
+        legacy_document["archived_at"] = ""
         try:
             result = ai_helpers.config.supabase.table("documents").insert(
                 legacy_document

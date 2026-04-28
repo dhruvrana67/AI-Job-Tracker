@@ -6,6 +6,7 @@ from io import BytesIO
 from typing import Optional
 from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
@@ -27,6 +28,23 @@ router = APIRouter()
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
+def _execute_with_transient_retry(request_builder, attempts: int = 3):
+    """Retry transient Supabase transport failures before surfacing an error."""
+    last_exc = None
+    for _ in range(attempts):
+        try:
+            return request_builder.execute()
+        except httpx.RemoteProtocolError as exc:
+            last_exc = exc
+            continue
+    if last_exc is not None:
+        raise HTTPException(
+            status_code=503,
+            detail="Temporary connection issue talking to Supabase. Please retry.",
+        ) from last_exc
+    raise HTTPException(status_code=500, detail="Unexpected database transport failure.")
 
 
 # ──────────────────────────────────────────────
@@ -215,12 +233,12 @@ def list_documents(
     sort_order: Optional[str] = Query("desc"),
     current_user: str = Depends(get_current_user),
 ):
-    rows = (
+    query = (
         config.supabase.table("documents")
         .select("*")
         .eq("user_email", current_user)
-        .execute()
     )
+    rows = _execute_with_transient_retry(query)
     documents = [serialize_document(row) for row in (rows.data or [])]
 
     # Archive visibility filter
