@@ -74,7 +74,6 @@ export default function Dashboard() {
   const { token } = useAuth();
 
   const [refresh, setRefresh] = useState(false);
-  const [profileName, setProfileName] = useState("");
   const [jobs, setJobs] = useState([]);
   const [metrics, setMetrics] = useState({
     stage_counts: {
@@ -126,19 +125,13 @@ export default function Dashboard() {
     const loadData = async () => {
       try {
         setLoadError("");
-        const [profileRes, metricsRes, jobsRes] = await Promise.all([
-          fetch(`${API_BASE}/profile`, { headers, signal: controller.signal }),
+        const [metricsRes, jobsRes] = await Promise.all([
           fetch(`${API_BASE}/dashboard/metrics`, { headers, signal: controller.signal }),
           fetch(
             `${API_BASE}/jobs${jobView === "archived" ? "?archived_only=true" : ""}`,
             { headers, signal: controller.signal }
           ),
         ]);
-
-        if (profileRes.ok) {
-          const profileData = await profileRes.json();
-          setProfileName(profileData?.name || "");
-        }
 
         if (metricsRes.ok) {
           const metricsData = await metricsRes.json();
