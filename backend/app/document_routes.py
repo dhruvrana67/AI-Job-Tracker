@@ -388,14 +388,30 @@ def get_documents(
     reverse_sort = (sort_order or "desc").lower() == "desc"
 
     if sort_by == "title":
-        documents = sorted(documents, key=lambda doc: (doc.get("title") or "").lower(), reverse=reverse_sort)
+        documents = sorted(
+            documents,
+            key=lambda doc: (doc.get("title") or "").lower(),
+            reverse=reverse_sort,
+        )
     elif sort_by == "status":
-        documents = sorted(documents, key=lambda doc: (doc.get("status") or "").lower(), reverse=reverse_sort)
+        documents = sorted(
+            documents,
+            key=lambda doc: (doc.get("status") or "").lower(),
+            reverse=reverse_sort,
+        )
     elif sort_by == "type":
-        documents = sorted(documents, key=lambda doc: (doc.get("document_type") or "").lower(), reverse=reverse_sort)
+        documents = sorted(
+            documents,
+            key=lambda doc: (doc.get("document_type") or "").lower(),
+            reverse=reverse_sort,
+        )
     else:
         # Default fallback: sort by the date it was last updated or created
-        documents = sorted(documents, key=lambda doc: doc.get("updated_at") or doc.get("created_at") or "", reverse=reverse_sort)
+        documents = sorted(
+            documents,
+            key=lambda doc: doc.get("updated_at") or doc.get("created_at") or "",
+            reverse=reverse_sort,
+        )
 
     return documents
 
@@ -618,12 +634,13 @@ def download_document(
             "version_id": version.get("id"),
         }
 
-    # 4. Path B: If the document is purely text stored in the database (no attached file)
+    # 4. Path B: If the document is purely text stored in the database
     if version.get("content"):
         mime_type = version.get("mime_type") or "text/plain"
         # Encode the text string into a URL format
         encoded_content = quote(version["content"])
-        # Return a Data URI. The browser will instantly convert this string into a downloadable text file.
+        # Return a Data URI. The browser will instantly convert
+        # this string into a downloadable text file.
         return {
             "download_url": f"data:{mime_type};charset=utf-8,{encoded_content}",
             "file_name": version.get("file_name") or "document.txt",
