@@ -89,6 +89,18 @@ class CompanyResearchResponse(BaseModel):
     job: dict
 
 
+class InterviewPrepRequest(BaseModel):
+    prompt_context: str = Field(default="", max_length=600)
+
+
+class InterviewPrepResponse(BaseModel):
+    message: str
+    interview_prep_notes: str
+    interview_story_bank: str
+    interview_questions_to_ask: str
+    job: dict
+
+
 class ResumeDraftRequest(BaseModel):
     tracked_job_id: Optional[int] = None
     job_title: str = ""
