@@ -148,10 +148,11 @@ class FakeStorageBucket:
         }
         return {"path": path}
 
-    def create_signed_url(self, path, _expires_in, download=False):
+    def create_signed_url(self, path, _expires_in, options=None):
         if path not in self.files:
             return {}
-        suffix = "?download=1" if download else ""
+        wants_download = (options or {}).get("download", False)
+        suffix = "?download=1" if wants_download else ""
         return {"signedURL": f"https://storage.test/{path}{suffix}"}
 
 

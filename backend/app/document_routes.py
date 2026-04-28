@@ -551,7 +551,7 @@ def download_document(
     if version.get("file_path"):
         try:
             response = config.supabase.storage.from_("documents").create_signed_url(
-                version["file_path"], 60, download=True
+                version["file_path"], 60, options={"download": True}
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Could not generate download link: {exc}")
