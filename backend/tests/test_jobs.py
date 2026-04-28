@@ -321,7 +321,8 @@ def test_job_response_tracking_defaults_and_stage_update():
     assert update_response.status_code == 200
     updated_job = update_response.json()["job"]
     assert updated_job["response_status"] == "Responded"
-    assert updated_job["response_date"] == ""
+    assert updated_job["response_date"]
+    assert updated_job["interview_date"]
 
 
 def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
@@ -402,6 +403,37 @@ def test_dashboard_metrics_returns_stage_counts_and_response_tracking():
         "awaiting_response": 1,
         "response_rate": 67,
     }
+
+
+def test_saved_to_applied_transition_updates_activity_date_for_velocity():
+    headers = register_and_login("saved-to-applied@test.com")
+
+    create_response = client.post(
+        "/jobs",
+        json={
+            "title": "Saved Role",
+            "company": "Acme",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Saved",
+            "activity_date": "2026-04-01",
+        },
+        headers=headers,
+    )
+    assert create_response.status_code == 200
+    job = create_response.json()["job"]
+
+    update_response = client.put(
+        f"/jobs/{job['id']}",
+        json={
+            **job,
+            "stage": "Applied",
+        },
+        headers=headers,
+    )
+    assert update_response.status_code == 200
+    updated_job = update_response.json()["job"]
+    assert updated_job["activity_date"] != "2026-04-01"
 
 
 def test_company_research_is_persisted_and_metrics_include_velocity():
@@ -490,3 +522,84 @@ def test_company_research_is_persisted_and_metrics_include_velocity():
     assert metrics["stage_conversion"]["interview_to_offer"]["completed"] == 1
     assert metrics["velocity"]["saved_to_applied_avg_days"] >= 0
     assert metrics["velocity"]["applied_to_interview_avg_days"] >= 0
+
+
+def test_dashboard_metrics_do_not_go_negative_when_activity_date_is_later():
+    headers = register_and_login("timeline-fix@test.com")
+
+    create_response = client.post(
+        "/jobs",
+        json={
+            "title": "Platform Engineer",
+            "company": "Northwind",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Applied",
+            "activity_date": "2026-04-10",
+            "response_status": "Awaiting Response",
+            "response_date": "",
+        },
+        headers=headers,
+    )
+    assert create_response.status_code == 200
+    job_id = create_response.json()["job"]["id"]
+
+    config.supabase.table("jobs").update(
+        {
+            "created_at": "2026-04-01T12:00:00+00:00",
+            "updated_at": "2026-04-10T12:00:00+00:00",
+        }
+    ).eq("id", job_id).execute()
+
+    config.supabase.table("job_events").insert(
+        {
+            "job_id": job_id,
+            "event_type": "STAGE_CHANGE",
+            "old_stage": "Saved",
+            "new_stage": "Applied",
+            "created_at": "2026-04-02T12:00:00+00:00",
+        }
+    ).execute()
+
+    metrics_response = client.get("/dashboard/metrics", headers=headers)
+    assert metrics_response.status_code == 200
+    metrics = metrics_response.json()
+    assert metrics["velocity"]["saved_to_applied_avg_days"] == 1.0
+    assert metrics["velocity"]["response_avg_days"] >= 0
+
+
+def test_dashboard_metrics_infer_velocity_from_job_dates_without_stage_events():
+    headers = register_and_login("velocity-fallback@test.com")
+
+    create_response = client.post(
+        "/jobs",
+        json={
+            "title": "Analytics Engineer",
+            "company": "Northwind",
+            "location": "Remote",
+            "user_email": "",
+            "stage": "Offer",
+            "activity_date": "2026-04-01",
+            "response_status": "Responded",
+            "response_date": "2026-04-20",
+            "interview_date": "2026-04-14",
+        },
+        headers=headers,
+    )
+    assert create_response.status_code == 200
+    job_id = create_response.json()["job"]["id"]
+
+    config.supabase.table("jobs").update(
+        {
+            "created_at": "2026-03-30T12:00:00+00:00",
+            "updated_at": "2026-04-20T12:00:00+00:00",
+        }
+    ).eq("id", job_id).execute()
+
+    metrics_response = client.get("/dashboard/metrics", headers=headers)
+    assert metrics_response.status_code == 200
+    metrics = metrics_response.json()
+    assert metrics["velocity"]["saved_to_applied_avg_days"] == 1.5
+    assert metrics["velocity"]["applied_to_interview_avg_days"] == 13.0
+    assert metrics["velocity"]["interview_to_offer_avg_days"] == 6.0
+    assert metrics["velocity"]["response_avg_days"] == 19.0

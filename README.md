@@ -21,6 +21,11 @@
 - Backend: `cd backend && venv/bin/uvicorn main:app --reload`
 - Frontend: `cd frontend && npm run dev`
 
+## Supabase note
+- Backend document uploads use Supabase Storage through the server.
+- Use `SUPABASE_SERVICE_ROLE_KEY` in the backend environment for storage writes and signed URLs.
+- A publishable/anon key alone can still hit row-level security errors like `403 Unauthorized` during uploads.
+
 ## Test locally
 - Backend tests: `cd backend && venv/bin/python -m pytest`
 - Backend lint: `cd backend && venv/bin/python -m flake8 app main.py tests --max-line-length=100`

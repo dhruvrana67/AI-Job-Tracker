@@ -56,18 +56,20 @@ function MetricButton({ label, value, hint, onClick, active = false }) {
 function formatDays(value) {
   const numericValue = Number(value ?? 0);
   if (!Number.isFinite(numericValue) || numericValue <= 0) {
-    return 0;
+    return "0";
   }
-  return Math.max(1, Math.round(numericValue));
+
+  const rounded = Math.round(numericValue * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
 function formatDayLabel(value) {
-  const numericValue = Number(value ?? 0);
+  const displayValue = formatDays(value);
+  const numericValue = Number(displayValue);
   if (!Number.isFinite(numericValue) || numericValue <= 0) {
     return "0 days";
   }
-  const rounded = Math.max(1, Math.round(numericValue));
-  return `${rounded} day${rounded === 1 ? "" : "s"}`;
+  return `${displayValue} day${numericValue === 1 ? "" : "s"}`;
 }
 
 export default function Dashboard() {
@@ -347,6 +349,9 @@ export default function Dashboard() {
             <p className="analytics-card-subtitle">
               Average time between key milestones across your tracked jobs.
             </p>
+            <p className="analytics-card-subtitle">
+              These numbers are averages across all active jobs, so one job may only move them a little.
+            </p>
           </div>
           {analyticsOpen.pipelineVelocity ? [
             ["Saved to Applied", metrics.velocity?.saved_to_applied_avg_days],
@@ -376,6 +381,9 @@ export default function Dashboard() {
             </div>
             <p className="analytics-card-subtitle">
               A quick look at where applications are spending the most time.
+            </p>
+            <p className="analytics-card-subtitle">
+              A stage only affects this average when the app can infer when that stage started and ended.
             </p>
           </div>
           {analyticsOpen.averageTimeInStage ? visibleTimeInStageEntries.map(([stage, value]) => (

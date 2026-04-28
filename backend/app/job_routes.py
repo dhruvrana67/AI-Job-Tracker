@@ -36,6 +36,8 @@ postings_cache: List[JobPosting] = []
 postings_cache_loaded_at: Optional[datetime] = None
 
 RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
+STAGES_AFTER_APPLIED = {"Applied", "Interviewing", "Offer", "Rejected"}
+STAGES_AFTER_INTERVIEW = {"Interviewing", "Offer", "Rejected"}
 
 
 def default_response_status_for_stage(
@@ -127,6 +129,39 @@ def _normalize_optional_job_dates(data: dict) -> dict:
     return normalized
 
 
+def _apply_stage_transition_defaults(old_job_data: dict, data: dict) -> dict:
+    normalized = dict(data)
+    old_stage = (old_job_data.get("stage") or "").strip()
+    new_stage = (normalized.get("stage") or "").strip()
+    if not new_stage or old_stage == new_stage:
+        return normalized
+
+    today = date.today().isoformat()
+
+    old_activity_date = (old_job_data.get("activity_date") or "").strip()
+    new_activity_date = (normalized.get("activity_date") or "").strip()
+    if old_stage == "Saved" and new_stage in STAGES_AFTER_APPLIED:
+        if new_activity_date == old_activity_date:
+            normalized["activity_date"] = today
+
+    old_interview_date = old_job_data.get("interview_date")
+    new_interview_date = normalized.get("interview_date")
+    if (
+        new_stage == "Interviewing"
+        and not new_interview_date
+        and old_interview_date == new_interview_date
+    ):
+        normalized["interview_date"] = today
+
+    old_response_date = (old_job_data.get("response_date") or "").strip()
+    new_response_date = (normalized.get("response_date") or "").strip()
+    if new_stage in RESPONSE_RECEIVED_STAGES and not new_response_date:
+        if new_response_date == old_response_date:
+            normalized["response_date"] = today
+
+    return normalized
+
+
 def _is_archived(job: dict) -> bool:
     return bool(job.get("is_archived"))
 
@@ -160,6 +195,12 @@ def _average_days(values: List[float]) -> float:
     return round(sum(values) / len(values), 1)
 
 
+def _days_between(start: Optional[datetime], end: Optional[datetime]) -> Optional[float]:
+    if not start or not end:
+        return None
+    return max((end - start).total_seconds() / 86400, 0.0)
+
+
 def _job_stage_sequence(job: dict, job_events: List[dict]) -> List[tuple[str, datetime]]:
     stage_events = [
         event for event in job_events
@@ -171,8 +212,8 @@ def _job_stage_sequence(job: dict, job_events: List[dict]) -> List[tuple[str, da
     )
 
     base_timestamp = (
-        _parse_dt(job.get("activity_date"))
-        or _parse_dt(job.get("created_at"))
+        _parse_dt(job.get("created_at"))
+        or _parse_dt(job.get("activity_date"))
         or _parse_dt(job.get("updated_at"))
         or datetime.now(timezone.utc)
     )
@@ -204,6 +245,65 @@ def _job_stage_sequence(job: dict, job_events: List[dict]) -> List[tuple[str, da
         )
 
     return sequence
+
+
+def _build_stage_first_seen(
+    job: dict,
+    sequence: List[tuple[str, datetime]],
+) -> dict[str, datetime]:
+    stage_first_seen: dict[str, datetime] = {}
+    for stage, started_at in sequence:
+        if stage and stage not in stage_first_seen:
+            stage_first_seen[stage] = started_at
+
+    current_stage = (job.get("stage") or "").strip()
+    created_at = _parse_dt(job.get("created_at"))
+    activity_at = _parse_dt(job.get("activity_date"))
+    interview_at = _parse_dt(job.get("interview_date"))
+    response_at = _parse_dt(job.get("response_date"))
+    updated_at = _parse_dt(job.get("updated_at")) or datetime.now(timezone.utc)
+
+    if "Applied" not in stage_first_seen and current_stage in STAGES_AFTER_APPLIED and activity_at:
+        stage_first_seen["Applied"] = activity_at
+
+    applied_at = stage_first_seen.get("Applied")
+    if "Saved" not in stage_first_seen and applied_at and created_at and created_at <= applied_at:
+        stage_first_seen["Saved"] = created_at
+
+    if (
+        "Interviewing" not in stage_first_seen
+        and current_stage in STAGES_AFTER_INTERVIEW
+        and interview_at
+    ):
+        baseline = stage_first_seen.get("Applied")
+        if not baseline or interview_at >= baseline:
+            stage_first_seen["Interviewing"] = interview_at
+
+    if "Offer" not in stage_first_seen and current_stage == "Offer":
+        stage_first_seen["Offer"] = response_at or updated_at
+
+    if current_stage == "Offer":
+        baseline = stage_first_seen.get("Interviewing") or stage_first_seen.get("Applied")
+        offer_at = response_at or updated_at
+        existing_offer_at = stage_first_seen.get("Offer")
+        if offer_at and baseline and (not existing_offer_at or existing_offer_at < baseline):
+            stage_first_seen["Offer"] = offer_at
+
+    if "Rejected" not in stage_first_seen and current_stage == "Rejected":
+        stage_first_seen["Rejected"] = response_at or updated_at
+
+    if current_stage == "Rejected":
+        baseline = stage_first_seen.get("Interviewing") or stage_first_seen.get("Applied")
+        rejected_at = response_at or updated_at
+        existing_rejected_at = stage_first_seen.get("Rejected")
+        if (
+            rejected_at
+            and baseline
+            and (not existing_rejected_at or existing_rejected_at < baseline)
+        ):
+            stage_first_seen["Rejected"] = rejected_at
+
+    return stage_first_seen
 
 
 def _build_stage_conversion(visited_stages: set[str]) -> dict:
@@ -312,10 +412,8 @@ def _build_dashboard_metrics(jobs: List[dict], job_events: List[dict]) -> dict:
         if conversion_flags["interview_to_offer_done"]:
             conversion_counts["interview_to_offer"]["completed"] += 1
 
-        stage_first_seen: dict[str, datetime] = {}
+        stage_first_seen = _build_stage_first_seen(job, sequence)
         for index, (stage, stage_started_at) in enumerate(sequence):
-            if stage and stage not in stage_first_seen:
-                stage_first_seen[stage] = stage_started_at
 
             next_timestamp = (
                 sequence[index + 1][1]
@@ -327,28 +425,35 @@ def _build_dashboard_metrics(jobs: List[dict], job_events: List[dict]) -> dict:
                 time_in_stage_samples[stage].append(duration / 86400)
 
         if "Saved" in stage_first_seen and "Applied" in stage_first_seen:
-            velocity_samples["saved_to_applied"].append(
-                (stage_first_seen["Applied"] - stage_first_seen["Saved"]).total_seconds() / 86400
-            )
+            days = _days_between(stage_first_seen["Saved"], stage_first_seen["Applied"])
+            if days is not None:
+                velocity_samples["saved_to_applied"].append(days)
         if "Applied" in stage_first_seen and "Interviewing" in stage_first_seen:
-            velocity_samples["applied_to_interview"].append(
-                (
-                    stage_first_seen["Interviewing"] - stage_first_seen["Applied"]
-                ).total_seconds() / 86400
+            days = _days_between(
+                stage_first_seen["Applied"],
+                stage_first_seen["Interviewing"],
             )
+            if days is not None:
+                velocity_samples["applied_to_interview"].append(days)
         if "Interviewing" in stage_first_seen and "Offer" in stage_first_seen:
-            velocity_samples["interview_to_offer"].append(
-                (
-                    stage_first_seen["Offer"] - stage_first_seen["Interviewing"]
-                ).total_seconds() / 86400
+            days = _days_between(
+                stage_first_seen["Interviewing"],
+                stage_first_seen["Offer"],
             )
+            if days is not None:
+                velocity_samples["interview_to_offer"].append(days)
 
-        response_start = _parse_dt(job.get("activity_date")) or stage_first_seen.get("Applied")
+        response_start = (
+            stage_first_seen.get("Applied")
+            or _parse_dt(job.get("created_at"))
+            or _parse_dt(job.get("activity_date"))
+        )
         response_end = _parse_dt(job.get("response_date"))
-        if response_start and response_end:
-            velocity_samples["response_time"].append(
-                (response_end - response_start).total_seconds() / 86400
-            )
+        if not response_end and (job.get("stage") or "").strip() in RESPONSE_RECEIVED_STAGES:
+            response_end = _parse_dt(job.get("updated_at"))
+        days = _days_between(response_start, response_end)
+        if days is not None:
+            velocity_samples["response_time"].append(days)
 
     stage_conversion = {}
     for key, value in conversion_counts.items():
@@ -717,8 +822,9 @@ def update_job(
         current_user=current_user,
         resource_name="Job",
         columns=(
-            "user_email, stage, response_status, interview_date, "
-            "follow_up_status, reminder_status, is_archived, archived_at"
+            "user_email, stage, activity_date, response_status, response_date, "
+            "interview_date, follow_up_status, reminder_status, "
+            "is_archived, archived_at"
         ),
     )
 
@@ -734,6 +840,7 @@ def update_job(
         data["is_archived"] = bool(old_job_data.get("is_archived"))
     if data.get("archived_at") is None:
         data["archived_at"] = old_job_data.get("archived_at") or ""
+    data = _apply_stage_transition_defaults(old_job_data, data)
     data["updated_at"] = utc_now_iso()
     data = _normalize_response_tracking(data)
     data = _normalize_optional_job_dates(data)
