@@ -131,12 +131,15 @@ function DocumentCard({
   isWorking,
 }) {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewText, setPreviewText] = useState("");
-  const [previewError, setPreviewError] = useState("");
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [previewResult, setPreviewResult] = useState({ versionId: "", content: "", error: "" });
   const versions = [...(doc.versions || [])].sort((a, b) => (b.version_number || 0) - (a.version_number || 0));
   const activeVersion = versions.find((v) => v.id === selectedVersionId) || doc.current_version || versions[0];
   const linkedJobs = (doc.linked_job_ids || []).map((jid) => jobsById[jid]).filter(Boolean);
+  const previewVersionId = activeVersion?.id || "";
+  const previewMatchesVersion = previewResult.versionId === previewVersionId;
+  const activePreviewText = activeVersion?.content || (previewMatchesVersion ? previewResult.content : "");
+  const showPreviewError = !activeVersion?.content && previewMatchesVersion ? previewResult.error : "";
+  const showPreviewLoading = isPreviewOpen && !activeVersion?.content && !activePreviewText && !showPreviewError;
 
   useEffect(() => {
     if (!isPreviewOpen) return undefined;
@@ -149,26 +152,26 @@ function DocumentCard({
 
   useEffect(() => {
     if (!isPreviewOpen || activeVersion?.content) {
-      setPreviewText("");
-      setPreviewError("");
-      setIsPreviewLoading(false);
       return undefined;
     }
 
+    const requestVersionId = activeVersion?.id || "";
     let cancelled = false;
-    setPreviewText("");
-    setPreviewError("");
-    setIsPreviewLoading(true);
 
-    onPreview(doc.id, activeVersion?.id)
+    onPreview(doc.id, requestVersionId)
       .then((content) => {
-        if (!cancelled) setPreviewText(content || "");
+        if (!cancelled) {
+          setPreviewResult({ versionId: requestVersionId, content: content || "", error: "" });
+        }
       })
       .catch((err) => {
-        if (!cancelled) setPreviewError(err.message || "Could not load preview.");
-      })
-      .finally(() => {
-        if (!cancelled) setIsPreviewLoading(false);
+        if (!cancelled) {
+          setPreviewResult({
+            versionId: requestVersionId,
+            content: "",
+            error: err.message || "Could not load preview.",
+          });
+        }
       });
 
     return () => {
@@ -342,12 +345,12 @@ function DocumentCard({
             </div>
 
             <div className="document-preview-body">
-              {activeVersion?.content || previewText ? (
-                <pre>{activeVersion?.content || previewText}</pre>
-              ) : isPreviewLoading ? (
+              {activePreviewText ? (
+                <pre>{activePreviewText}</pre>
+              ) : showPreviewLoading ? (
                 <p className="document-preview-empty">Converting document to text preview...</p>
-              ) : previewError ? (
-                <p className="document-preview-empty">{previewError}</p>
+              ) : showPreviewError ? (
+                <p className="document-preview-empty">{showPreviewError}</p>
               ) : (
                 <p className="document-preview-empty">
                   Text preview is not available for this version. Download the original file to view it.
