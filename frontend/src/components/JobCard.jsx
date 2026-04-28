@@ -132,7 +132,7 @@ export default function JobCard({ job, onJobUpdated }) {
             </p>
           </div>
           <span className="job-card-date">
-            Updated {formatDisplayDate(job.activity_date)}
+            Updated {formatDisplayDate(job.updated_at || job.activity_date || job.created_at)}
           </span>
         </div>
 

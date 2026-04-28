@@ -58,9 +58,7 @@ function formatDays(value) {
   if (!Number.isFinite(numericValue) || numericValue <= 0) {
     return "0";
   }
-
-  const rounded = Math.round(numericValue * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return String(Math.max(1, Math.round(numericValue)));
 }
 
 function formatDayLabel(value) {
@@ -349,9 +347,6 @@ export default function Dashboard() {
             <p className="analytics-card-subtitle">
               Average time between key milestones across your tracked jobs.
             </p>
-            <p className="analytics-card-subtitle">
-              These numbers are averages across all active jobs, so one job may only move them a little.
-            </p>
           </div>
           {analyticsOpen.pipelineVelocity ? [
             ["Saved to Applied", metrics.velocity?.saved_to_applied_avg_days],
@@ -381,9 +376,6 @@ export default function Dashboard() {
             </div>
             <p className="analytics-card-subtitle">
               A quick look at where applications are spending the most time.
-            </p>
-            <p className="analytics-card-subtitle">
-              A stage only affects this average when the app can infer when that stage started and ended.
             </p>
           </div>
           {analyticsOpen.averageTimeInStage ? visibleTimeInStageEntries.map(([stage, value]) => (

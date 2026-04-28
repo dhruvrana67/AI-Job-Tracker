@@ -36,6 +36,7 @@ postings_cache: List[JobPosting] = []
 postings_cache_loaded_at: Optional[datetime] = None
 
 RESPONSE_RECEIVED_STAGES = {"Interviewing", "Offer", "Rejected"}
+MAX_METRIC_DAYS = 365.0
 STAGES_AFTER_APPLIED = {"Applied", "Interviewing", "Offer", "Rejected"}
 STAGES_AFTER_INTERVIEW = {"Interviewing", "Offer", "Rejected"}
 
@@ -198,7 +199,10 @@ def _average_days(values: List[float]) -> float:
 def _days_between(start: Optional[datetime], end: Optional[datetime]) -> Optional[float]:
     if not start or not end:
         return None
-    return max((end - start).total_seconds() / 86400, 0.0)
+    days = max((end - start).total_seconds() / 86400, 0.0)
+    if days > MAX_METRIC_DAYS:
+        return None
+    return days
 
 
 def _job_stage_sequence(job: dict, job_events: List[dict]) -> List[tuple[str, datetime]]:
@@ -420,9 +424,9 @@ def _build_dashboard_metrics(jobs: List[dict], job_events: List[dict]) -> dict:
                 if index + 1 < len(sequence)
                 else _parse_dt(job.get("updated_at")) or datetime.now(timezone.utc)
             )
-            duration = max((next_timestamp - stage_started_at).total_seconds(), 0)
-            if stage in time_in_stage_samples:
-                time_in_stage_samples[stage].append(duration / 86400)
+            days_in_stage = _days_between(stage_started_at, next_timestamp)
+            if stage in time_in_stage_samples and days_in_stage is not None:
+                time_in_stage_samples[stage].append(days_in_stage)
 
         if "Saved" in stage_first_seen and "Applied" in stage_first_seen:
             days = _days_between(stage_first_seen["Saved"], stage_first_seen["Applied"])
@@ -443,17 +447,16 @@ def _build_dashboard_metrics(jobs: List[dict], job_events: List[dict]) -> dict:
             if days is not None:
                 velocity_samples["interview_to_offer"].append(days)
 
-        response_start = (
-            stage_first_seen.get("Applied")
-            or _parse_dt(job.get("created_at"))
-            or _parse_dt(job.get("activity_date"))
-        )
+        response_start = stage_first_seen.get("Applied")
         response_end = _parse_dt(job.get("response_date"))
-        if not response_end and (job.get("stage") or "").strip() in RESPONSE_RECEIVED_STAGES:
-            response_end = _parse_dt(job.get("updated_at"))
-        days = _days_between(response_start, response_end)
-        if days is not None:
-            velocity_samples["response_time"].append(days)
+        if (
+            response_start
+            and response_end
+            and (job.get("response_status") or "").strip() == "Responded"
+        ):
+            days = _days_between(response_start, response_end)
+            if days is not None:
+                velocity_samples["response_time"].append(days)
 
     stage_conversion = {}
     for key, value in conversion_counts.items():
