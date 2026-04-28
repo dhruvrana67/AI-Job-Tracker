@@ -191,6 +191,8 @@ def get_documents(
         )
 
     return documents
+
+
 # ──────────────────────────────────────────────
 # Single document retrieval
 # ──────────────────────────────────────────────
@@ -267,7 +269,11 @@ async def upload_document(
         tracked_job_id=job_id,
     )
     result = config.supabase.table("documents").insert(record).execute()
-    return {"message": "Document uploaded successfully", "document": serialize_document(result.data[0])}
+
+    return {
+        "message": "Document uploaded successfully",
+        "document": serialize_document(result.data[0]),
+    }
 
 
 # ──────────────────────────────────────────────
@@ -324,7 +330,11 @@ async def upload_new_version(
         payload["status"] = normalize_status(status)
 
     result = config.supabase.table("documents").update(payload).eq("id", document_id).execute()
-    return {"message": "Version uploaded successfully", "document": serialize_document(result.data[0])}
+
+    return {
+        "message": "Version uploaded successfully",
+        "document": serialize_document(result.data[0]),
+    }
 
 
 @router.post("/documents/{document_id}/versions/text")
@@ -362,8 +372,17 @@ def save_text_version(
     if payload.status:
         update_payload["status"] = normalize_status(payload.status)
 
-    result = config.supabase.table("documents").update(update_payload).eq("id", document_id).execute()
-    return {"message": "Text version saved successfully", "document": serialize_document(result.data[0])}
+    result = (
+        config.supabase.table("documents")
+        .update(update_payload)
+        .eq("id", document_id)
+        .execute()
+    )
+
+    return {
+        "message": "Text version saved successfully",
+        "document": serialize_document(result.data[0]),
+    }
 
 
 # ──────────────────────────────────────────────
@@ -395,27 +414,11 @@ def update_metadata(
         updates["tags"] = normalize_tags(payload.tags)
 
     result = config.supabase.table("documents").update(updates).eq("id", document_id).execute()
-    return {"message": "Metadata updated successfully", "document": serialize_document(result.data[0])}
 
-
-@router.put("/documents/{document_id}/rename")
-def rename_document(
-    document_id: int,
-    payload: DocumentRenameRequest,
-    current_user: str = Depends(get_current_user),
-):
-    title = payload.title.strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="Document title is required")
-
-    _get_owned_document(document_id, current_user, columns="user_email")
-    result = (
-        config.supabase.table("documents")
-        .update({"title": title, "updated_at": utc_now_iso()})
-        .eq("id", document_id)
-        .execute()
-    )
-    return {"message": "Document renamed successfully", "document": serialize_document(result.data[0])}
+    return {
+        "message": "Metadata updated successfully",
+        "document": serialize_document(result.data[0]),
+    }
 
 
 # ==========================================
@@ -472,6 +475,8 @@ def restore_document(document_id: int, current_user: str = Depends(get_current_u
         "message": "Document restored",
         "document": serialize_document(result.data[0]),
     }
+
+
 # ==========================================
 # TASK S3-007: RENAME AND DUPLICATE
 # ==========================================
@@ -551,7 +556,11 @@ def link_to_job(
         updates["company"] = job.get("company") or ""
 
     result = config.supabase.table("documents").update(updates).eq("id", document_id).execute()
-    return {"message": "Document linked to job", "document": serialize_document(result.data[0])}
+
+    return {
+        "message": "Document linked to job",
+        "document": serialize_document(result.data[0]),
+    }
 
 
 @router.post("/documents/{document_id}/unlink")
@@ -575,7 +584,11 @@ def unlink_from_job(
         .eq("id", document_id)
         .execute()
     )
-    return {"message": "Document unlinked from job", "document": serialize_document(result.data[0])}
+
+    return {
+        "message": "Document unlinked from job",
+        "document": serialize_document(result.data[0]),
+    }
 
 
 # ==========================================
