@@ -1,7 +1,7 @@
 # Release Readiness Checklist
 
 ## Code and data
-- Apply all backend migrations in `backend/migrations`.
+- Validate migration runner: `cd backend && DATABASE_URL=... ./scripts/apply_migrations.sh`
 - Run backend tests: `cd backend && venv/bin/python -m pytest`
 - Run backend lint: `cd backend && venv/bin/python -m flake8 app main.py tests --max-line-length=100`
 - Run frontend tests: `cd frontend && npm test -- --run`
@@ -22,4 +22,9 @@
 ## Merge checklist
 - PR has a short summary of document library, job detail, analytics, and reliability changes.
 - CI passes on the PR branch.
-- Production deploy secrets are configured if `main` should auto-deploy.
+- Production deploy secrets are configured if `main` should auto-deploy:
+  - `PRODUCTION_DATABASE_URL`
+  - `DEPLOY_BACKEND_WEBHOOK`
+  - `DEPLOY_FRONTEND_WEBHOOK`
+  - `BACKEND_HEALTHCHECK_URL`
+  - `FRONTEND_HEALTHCHECK_URL`

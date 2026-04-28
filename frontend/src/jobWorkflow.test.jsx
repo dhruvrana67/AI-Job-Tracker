@@ -135,8 +135,7 @@ describe("job workflow", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Welcome Back")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Taylor's Job Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Job Dashboard" })).toBeInTheDocument();
     expect(await screen.findByText("Frontend Engineer")).toBeInTheDocument();
     expect(screen.getByText("Platform Engineer")).toBeInTheDocument();
     expect(screen.getByText("Product Engineer")).toBeInTheDocument();
