@@ -11,6 +11,7 @@ from app.auth_utils import get_current_user
 from app.document_library import serialize_document, utc_now_iso
 from app.schemas import (
     CompanyResearchRequest,
+    CompanyResearchNotesRequest,
     CompanyResearchResponse,
     DashboardMetricsResponse,
     Job,
@@ -113,6 +114,14 @@ def _normalize_response_tracking(data: dict) -> dict:
         if not response_date:
             normalized["response_date"] = ""
 
+    return normalized
+
+
+def _normalize_optional_job_dates(data: dict) -> dict:
+    normalized = dict(data)
+    for field_name in ("deadline", "interview_date", "follow_up_date", "reminder_date"):
+        if normalized.get(field_name) == "":
+            normalized[field_name] = None
     return normalized
 
 
@@ -584,6 +593,7 @@ def create_job(job: Job, current_user: str = Depends(get_current_user)):
     data["created_at"] = utc_now_iso()
     data["updated_at"] = data["created_at"]
     data = _normalize_response_tracking(data)
+    data = _normalize_optional_job_dates(data)
 
     result = config.supabase.table("jobs").insert(data).execute()
     return {
@@ -633,6 +643,7 @@ def update_job(
         data["archived_at"] = old_job_data.get("archived_at") or ""
     data["updated_at"] = utc_now_iso()
     data = _normalize_response_tracking(data)
+    data = _normalize_optional_job_dates(data)
 
     # 3. PERSISTENCE 1 (Main Update): Save the new data (including new stage)
     # to the jobs table
@@ -864,6 +875,39 @@ def generate_company_research(
     return CompanyResearchResponse(
         message="Company research notes generated successfully.",
         notes=notes,
+        job=saved_job,
+    )
+
+
+@router.put("/jobs/{job_id}/company-research", response_model=CompanyResearchResponse)
+def update_company_research_notes(
+    job_id: int,
+    payload: CompanyResearchNotesRequest,
+    current_user: str = Depends(get_current_user),
+):
+    job = require_owned_record(
+        "jobs",
+        id_value=job_id,
+        current_user=current_user,
+        resource_name="Job",
+    )
+    update_payload = {
+        "company_research_notes": payload.notes,
+        "updated_at": utc_now_iso(),
+    }
+    if payload.prompt_context is not None:
+        update_payload["company_research_prompt"] = payload.prompt_context.strip()
+
+    result = (
+        config.supabase.table("jobs")
+        .update(update_payload)
+        .eq("id", job_id)
+        .execute()
+    )
+    saved_job = result.data[0] if result.data else {**job, **update_payload}
+    return CompanyResearchResponse(
+        message="Company research notes saved successfully.",
+        notes=saved_job.get("company_research_notes") or "",
         job=saved_job,
     )
 

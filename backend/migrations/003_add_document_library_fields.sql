@@ -1,15 +1,30 @@
+-- Migration 003: Add document library fields
+-- Adds metadata, versioning, and job-linking columns to the documents table
+
 alter table documents
 add column if not exists title text not null default '',
 add column if not exists document_type text not null default '',
+add column if not exists doc_type text not null default '',
+add column if not exists type text not null default '',
 add column if not exists status text not null default 'Draft',
 add column if not exists tags jsonb not null default '[]'::jsonb,
 add column if not exists is_archived boolean not null default false,
 add column if not exists archived_at text not null default '',
 add column if not exists linked_job_ids jsonb not null default '[]'::jsonb,
+add column if not exists tracked_job_id integer,
+add column if not exists job_id integer,
 add column if not exists versions jsonb not null default '[]'::jsonb,
 add column if not exists current_version_id text not null default '',
+add column if not exists file_path text not null default '',
 add column if not exists file_name text not null default '',
 add column if not exists mime_type text not null default '',
 add column if not exists size_bytes integer not null default 0,
+add column if not exists content text not null default '',
+add column if not exists job_title text not null default '',
+add column if not exists company text not null default '',
+add column if not exists location text not null default '',
+add column if not exists description text not null default '',
+add column if not exists requirements text not null default '',
+add column if not exists additional_context text not null default '',
 add column if not exists created_at text not null default '',
 add column if not exists updated_at text not null default '';

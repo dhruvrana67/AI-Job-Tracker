@@ -1,19 +1,22 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PageShell from "../components/PageShell";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
 
-const EMPTY_MANUAL_CONTEXT = {
-  job_title: "",
-  company: "",
-  location: "",
-  description: "",
-  requirements: "",
-  additional_context: "",
-};
+// ─── Constants ────────────────────────────────────────────────────────────────
 
-const EMPTY_UPLOAD_FORM = {
+const DOCUMENT_TYPES = [
+  { value: "resume", label: "Resume" },
+  { value: "cover_letter", label: "Cover Letter" },
+  { value: "portfolio", label: "Portfolio" },
+  { value: "certificate", label: "Certificate" },
+  { value: "notes", label: "Notes" },
+];
+
+const DOCUMENT_STATUSES = ["Draft", "Ready", "Submitted", "Reference"];
+
+const DEFAULT_UPLOAD_FORM = {
   title: "",
   type: "resume",
   status: "Draft",
@@ -22,7 +25,7 @@ const EMPTY_UPLOAD_FORM = {
   versionNotes: "Initial upload",
 };
 
-const EMPTY_LIBRARY_FILTERS = {
+const DEFAULT_FILTERS = {
   q: "",
   type: "all",
   status: "all",
@@ -32,62 +35,61 @@ const EMPTY_LIBRARY_FILTERS = {
   view: "active",
 };
 
-function escapeHtml(value) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
+const DEFAULT_MANUAL_CONTEXT = {
+  job_title: "",
+  company: "",
+  location: "",
+  description: "",
+  requirements: "",
+  additional_context: "",
+};
 
-function normalizeTagsInput(value) {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
+// ─── Utilities ────────────────────────────────────────────────────────────────
 
 function formatDate(value) {
-  if (!value) {
-    return "Just now";
-  }
-
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-
-  return parsed.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  if (!value) return "—";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime())
+    ? value
+    : d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function triggerDownload(downloadUrl, fileName) {
-  const anchor = document.createElement("a");
-  anchor.href = downloadUrl;
-  anchor.download = fileName || "";
-  anchor.target = "_blank";
-  anchor.rel = "noopener noreferrer";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
+function parseTags(raw) {
+  if (Array.isArray(raw)) return raw.map((t) => String(t).trim()).filter(Boolean);
+  if (typeof raw === "string") return raw.split(",").map((t) => t.trim()).filter(Boolean);
+  return [];
 }
 
-function StatusBanner({ status, statusId }) {
-  if (!status.message) {
-    return null;
-  }
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
 
-  const isError = status.type === "error";
+function triggerDownload(url, fileName) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName || "";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// ─── Shared sub-components ────────────────────────────────────────────────────
+
+function StatusBanner({ message, isError }) {
+  if (!message) return null;
   return (
     <div
-      id={statusId}
       role={isError ? "alert" : "status"}
       className="card"
       style={{
-        borderColor: isError ? "color-mix(in srgb, var(--danger) 45%, var(--border) 55%)" : undefined,
+        borderColor: isError
+          ? "color-mix(in srgb, var(--danger) 45%, var(--border) 55%)"
+          : undefined,
         background: isError
           ? "linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 86%, var(--danger) 14%), var(--bg-card))"
           : "linear-gradient(180deg, color-mix(in srgb, var(--bg-card) 86%, var(--success) 14%), var(--bg-card))",
@@ -96,42 +98,19 @@ function StatusBanner({ status, statusId }) {
       <strong style={{ color: isError ? "var(--danger)" : "var(--success)" }}>
         {isError ? "Something needs attention" : "Update saved"}
       </strong>
-      <p style={{ marginTop: "8px" }}>{status.message}</p>
+      <p style={{ marginTop: 8 }}>{message}</p>
     </div>
   );
 }
 
-function ProfileReadiness({ profile }) {
-  const stats = [
-    { label: "Skills", value: profile.skills?.length || 0 },
-    { label: "Experience", value: profile.experiences?.length || 0 },
-    { label: "Education", value: profile.educations?.length || 0 },
-  ];
+// ─── Library: Document Card ───────────────────────────────────────────────────
 
-  return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-        gap: "12px",
-      }}
-    >
-      {stats.map((item) => (
-        <div key={item.label} className="document-stat-card">
-          <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>{item.label}</div>
-          <div style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-strong)" }}>{item.value}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function LibraryCard({
-  document,
+function DocumentCard({
+  doc,
   jobsById,
   metadataDraft,
   selectedVersionId,
-  selectedLinkJobId,
+  pendingLinkJobId,
   pendingVersionNotes,
   onMetadataChange,
   onSaveMetadata,
@@ -148,1475 +127,995 @@ function LibraryCard({
   onUnlinkJob,
   isWorking,
 }) {
-  const versions = [...(document.versions || [])].sort(
-    (a, b) => (b.version_number || 0) - (a.version_number || 0)
-  );
-  const selectedVersion =
-    versions.find((version) => version.id === selectedVersionId) || document.current_version || versions[0];
+  const versions = [...(doc.versions || [])].sort((a, b) => (b.version_number || 0) - (a.version_number || 0));
+  const activeVersion = versions.find((v) => v.id === selectedVersionId) || doc.current_version || versions[0];
 
   return (
-    <div className="card" style={{ display: "grid", gap: "18px" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: "16px",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "grid", gap: "6px" }}>
-          <h2 style={{ marginBottom: 0 }}>{document.title}</h2>
-          <div style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-            {document.document_type || "document"} • {document.status} • Updated {formatDate(document.updated_at)}
+    <div className="card" style={{ display: "grid", gap: 18 }}>
+      {/* Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+        <div style={{ display: "grid", gap: 4 }}>
+          <h2 style={{ marginBottom: 0 }}>{doc.title}</h2>
+          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>
+            {doc.document_type || "document"} &bull; {doc.status} &bull; Updated {formatDate(doc.updated_at)}
           </div>
-          <div style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-            {document.version_count} version{document.version_count === 1 ? "" : "s"}
-            {document.is_archived ? " • Archived" : ""}
+          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>
+            {doc.version_count || 0} version{doc.version_count === 1 ? "" : "s"}
+            {doc.is_archived ? " • Archived" : ""}
           </div>
         </div>
-
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button type="button" className="btn-secondary" onClick={() => onRename(document)} disabled={isWorking}>
-            Rename
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => onDuplicate(document.id)} disabled={isWorking}>
-            Duplicate
-          </button>
-          <button type="button" onClick={() => onArchiveToggle(document)} disabled={isWorking}>
-            {document.is_archived ? "Restore" : "Archive"}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn-secondary" onClick={() => onRename(doc)} disabled={isWorking}>Rename</button>
+          <button type="button" className="btn-secondary" onClick={() => onDuplicate(doc.id)} disabled={isWorking}>Duplicate</button>
+          <button type="button" onClick={() => onArchiveToggle(doc)} disabled={isWorking}>
+            {doc.is_archived ? "Restore" : "Archive"}
           </button>
         </div>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: "18px",
-        }}
-      >
-        <div style={{ display: "grid", gap: "10px" }}>
+      {/* Three-column grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 18 }}>
+
+        {/* Metadata column */}
+        <div style={{ display: "grid", gap: 10 }}>
           <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>Metadata</div>
           <label>
             Type
             <select
-              value={metadataDraft?.document_type || document.document_type || "resume"}
-              onChange={(event) => onMetadataChange(document.id, "document_type", event.target.value)}
+              value={metadataDraft?.document_type || doc.document_type || "resume"}
+              onChange={(e) => onMetadataChange(doc.id, "document_type", e.target.value)}
             >
-              <option value="resume">Resume</option>
-              <option value="cover_letter">Cover Letter</option>
-              <option value="portfolio">Portfolio</option>
-              <option value="certificate">Certificate</option>
-              <option value="notes">Notes</option>
+              {DOCUMENT_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
             </select>
           </label>
           <label>
             Status
             <select
-              value={metadataDraft?.status || document.status || "Draft"}
-              onChange={(event) => onMetadataChange(document.id, "status", event.target.value)}
+              value={metadataDraft?.status || doc.status || "Draft"}
+              onChange={(e) => onMetadataChange(doc.id, "status", e.target.value)}
             >
-              <option value="Draft">Draft</option>
-              <option value="Ready">Ready</option>
-              <option value="Submitted">Submitted</option>
-              <option value="Reference">Reference</option>
+              {DOCUMENT_STATUSES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
             </select>
           </label>
           <label>
             Tags
             <input
-              value={metadataDraft?.tags || ""}
-              onChange={(event) => onMetadataChange(document.id, "tags", event.target.value)}
+              value={metadataDraft?.tags ?? (doc.tags || []).join(", ")}
+              onChange={(e) => onMetadataChange(doc.id, "tags", e.target.value)}
               placeholder="resume, spring, interview"
             />
           </label>
-          <button type="button" className="btn-secondary" onClick={() => onSaveMetadata(document.id)} disabled={isWorking}>
+          <button type="button" className="btn-secondary" onClick={() => onSaveMetadata(doc.id)} disabled={isWorking}>
             Save Metadata
           </button>
         </div>
 
-        <div style={{ display: "grid", gap: "10px" }}>
+        {/* Version history column */}
+        <div style={{ display: "grid", gap: 10 }}>
           <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>Version History</div>
           <label>
-            Selected Version
+            Version
             <select
-              value={selectedVersion?.id || ""}
-              onChange={(event) => onSelectVersion(document.id, event.target.value)}
+              value={activeVersion?.id || ""}
+              onChange={(e) => onSelectVersion(doc.id, e.target.value)}
             >
-              {versions.map((version) => (
-                <option key={version.id} value={version.id}>
-                  {`v${version.version_number} • ${formatDate(version.created_at)}`}
+              {versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {`v${v.version_number} • ${formatDate(v.created_at)}`}
                 </option>
               ))}
             </select>
           </label>
-          <div style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-            {selectedVersion?.file_name || "No file name saved"}
-          </div>
-          <div style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-            {selectedVersion?.notes || "No version note saved for this version."}
-          </div>
-          {selectedVersion?.content ? (
-            <textarea
-              readOnly
-              rows="5"
-              value={selectedVersion.content}
-              style={{ resize: "vertical" }}
-            />
-          ) : null}
-          <button type="button" onClick={() => onDownload(document.id, selectedVersion?.id)} disabled={isWorking}>
-            Download Selected Version
+          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>{activeVersion?.file_name || "No file attached"}</div>
+          <div style={{ color: "var(--text-muted)", fontSize: 14 }}>{activeVersion?.notes || "No notes for this version."}</div>
+          {activeVersion?.content && (
+            <textarea readOnly rows={5} value={activeVersion.content} style={{ resize: "vertical" }} />
+          )}
+          <button type="button" onClick={() => onDownload(doc.id, activeVersion?.id)} disabled={isWorking}>
+            Download Version
           </button>
         </div>
 
-        <div style={{ display: "grid", gap: "10px" }}>
+        {/* Job links + new version column */}
+        <div style={{ display: "grid", gap: 10 }}>
           <div style={{ fontWeight: 600, color: "var(--text-strong)" }}>Job Links</div>
           <label>
             Link To Job
-            <select
-              value={selectedLinkJobId || ""}
-              onChange={(event) => onLinkJobChange(document.id, event.target.value)}
-            >
-              <option value="">Choose a tracked job</option>
+            <select value={pendingLinkJobId || ""} onChange={(e) => onLinkJobChange(doc.id, e.target.value)}>
+              <option value="">Choose a job</option>
               {Object.values(jobsById).map((job) => (
-                <option key={job.id} value={job.id}>
-                  {job.title} at {job.company}
-                </option>
+                <option key={job.id} value={job.id}>{job.title} at {job.company}</option>
               ))}
             </select>
           </label>
-          <button type="button" className="btn-secondary" onClick={() => onLinkJob(document.id)} disabled={isWorking || !selectedLinkJobId}>
+          <button type="button" className="btn-secondary" onClick={() => onLinkJob(doc.id)} disabled={isWorking || !pendingLinkJobId}>
             Link Document
           </button>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-            {(document.linked_job_ids || []).length === 0 ? (
-              <span style={{ color: "var(--text-muted)", fontSize: "14px" }}>Not linked to a job yet.</span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {(doc.linked_job_ids || []).length === 0 ? (
+              <span style={{ color: "var(--text-muted)", fontSize: 14 }}>Not linked to any job.</span>
             ) : (
-              document.linked_job_ids.map((jobId) => (
+              doc.linked_job_ids.map((jid) => (
                 <button
-                  key={jobId}
+                  key={jid}
                   type="button"
                   className="btn-secondary"
-                  onClick={() => onUnlinkJob(document.id, jobId)}
+                  onClick={() => onUnlinkJob(doc.id, jid)}
                   disabled={isWorking}
-                  style={{ padding: "6px 10px" }}
+                  style={{ padding: "4px 10px" }}
                 >
-                  {jobsById[jobId] ? `${jobsById[jobId].title} ×` : `Job ${jobId} ×`}
+                  {jobsById[jid] ? `${jobsById[jid].title} ×` : `Job ${jid} ×`}
                 </button>
               ))
             )}
           </div>
-          <label>
-            Upload New Version
-            <input type="file" accept=".pdf,.docx,.txt" onChange={(event) => onVersionFileChange(document.id, event.target.files?.[0] || null)} />
-          </label>
-          <input
-            value={pendingVersionNotes || ""}
-            onChange={(event) => onVersionNotesChange(document.id, event.target.value)}
-            placeholder="What changed in this version?"
-          />
-          <button type="button" className="btn-secondary" onClick={() => onUploadVersion(document.id)} disabled={isWorking}>
-            Upload Version
-          </button>
+
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10, display: "grid", gap: 8 }}>
+            <div style={{ fontWeight: 600, color: "var(--text-strong)", fontSize: 14 }}>Upload New Version</div>
+            <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => onVersionFileChange(doc.id, e.target.files?.[0] || null)} />
+            <input
+              value={pendingVersionNotes || ""}
+              onChange={(e) => onVersionNotesChange(doc.id, e.target.value)}
+              placeholder="What changed in this version?"
+            />
+            <button type="button" className="btn-secondary" onClick={() => onUploadVersion(doc.id)} disabled={isWorking}>
+              Upload Version
+            </button>
+          </div>
         </div>
       </div>
 
-      {document.tags?.length ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-          {document.tags.map((tag) => (
+      {/* Tags */}
+      {doc.tags?.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {doc.tags.map((tag) => (
             <span
-              key={`${document.id}-${tag}`}
+              key={`${doc.id}-${tag}`}
               style={{
-                padding: "6px 10px",
-                borderRadius: "999px",
+                padding: "5px 10px",
+                borderRadius: 999,
                 background: "color-mix(in srgb, var(--bg-card) 84%, var(--accent) 16%)",
                 color: "var(--text-strong)",
-                fontSize: "13px",
+                fontSize: 13,
               }}
             >
               #{tag}
             </span>
           ))}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
 
-export default function Documents() {
-  const { token } = useAuth();
-  const navigate = useNavigate();
-  const statusId = useId();
-  const libraryStatusId = useId();
+// ─── Library Tab ──────────────────────────────────────────────────────────────
 
-  const [activeTab, setActiveTab] = useState("library");
-  const [documentType, setDocumentType] = useState("resume");
-  const [jobs, setJobs] = useState([]);
-  const [profile, setProfile] = useState({ skills: [], experiences: [], educations: [] });
-  const [mode, setMode] = useState("tracked");
-  const [selectedJobId, setSelectedJobId] = useState("");
-  const [manualContext, setManualContext] = useState(EMPTY_MANUAL_CONTEXT);
-  const [draftsByType, setDraftsByType] = useState({ resume: "", cover_letter: "" });
-  const [isLoadingContext, setIsLoadingContext] = useState(true);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isImproving, setIsImproving] = useState(false);
-  const [activeImproveAction, setActiveImproveAction] = useState("");
-  const [status, setStatus] = useState({ type: "", message: "" });
-
+function LibraryTab({ token, jobs, jobsById }) {
   const [documents, setDocuments] = useState([]);
-  const [libraryFilters, setLibraryFilters] = useState(EMPTY_LIBRARY_FILTERS);
-  const [libraryStatus, setLibraryStatus] = useState({ type: "", message: "" });
-  const [isLoadingLibrary, setIsLoadingLibrary] = useState(true);
-  const [isLibraryWorking, setIsLibraryWorking] = useState(false);
-  const [libraryRefreshKey, setLibraryRefreshKey] = useState(0);
-  const [uploadForm, setUploadForm] = useState(EMPTY_UPLOAD_FORM);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isWorking, setIsWorking] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [statusError, setStatusError] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // Upload form state
+  const [uploadForm, setUploadForm] = useState(DEFAULT_UPLOAD_FORM);
   const [uploadFile, setUploadFile] = useState(null);
+
+  // Per-document UI state
   const [metadataDrafts, setMetadataDrafts] = useState({});
   const [selectedVersions, setSelectedVersions] = useState({});
   const [pendingVersionFiles, setPendingVersionFiles] = useState({});
   const [pendingVersionNotes, setPendingVersionNotes] = useState({});
   const [pendingLinkJobs, setPendingLinkJobs] = useState({});
 
-  const draftText = draftsByType[documentType] || "";
-  const isBusy = isGenerating || isSaving || isImproving;
-  const deferredQuery = libraryFilters.q.trim();
+  function showStatus(message, isError = false) {
+    setStatusMsg(message);
+    setStatusError(isError);
+  }
 
-  const jobsById = useMemo(
-    () =>
-      jobs.reduce((accumulator, job) => {
-        accumulator[job.id] = job;
-        return accumulator;
-      }, {}),
-    [jobs]
-  );
+  function refresh() {
+    setRefreshKey((k) => k + 1);
+  }
 
+  // Fetch documents whenever filters or refreshKey changes
   useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadProfileAndJobs() {
-      setIsLoadingContext(true);
-
-      try {
-        const [profileRes, jobsRes] = await Promise.all([
-          fetch(`${API_BASE}/profile`, {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          }),
-          fetch(`${API_BASE}/jobs`, {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          }),
-        ]);
-
-        const profileData = profileRes.ok ? await profileRes.json() : { skills: [], experiences: [], educations: [] };
-        const jobsData = jobsRes.ok ? await jobsRes.json() : [];
-
-        setProfile({
-          ...profileData,
-          skills: Array.isArray(profileData.skills) ? profileData.skills : [],
-          experiences: Array.isArray(profileData.experiences) ? profileData.experiences : [],
-          educations: Array.isArray(profileData.educations) ? profileData.educations : [],
-        });
-        setJobs(Array.isArray(jobsData) ? jobsData : []);
-
-        if (Array.isArray(jobsData) && jobsData.length > 0) {
-          setSelectedJobId((current) => current || String(jobsData[0].id));
-        } else {
-          setMode("manual");
-        }
-      } catch (error) {
-        if (error.name === "AbortError") {
-          return;
-        }
-        setStatus({
-          type: "error",
-          message: "Could not load your profile or saved jobs. Check that the backend is running.",
-        });
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoadingContext(false);
-        }
-      }
-    }
-
-    if (token) {
-      loadProfileAndJobs();
-    }
-
-    return () => controller.abort();
-  }, [token]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadDocuments() {
-      setIsLoadingLibrary(true);
+    const ctrl = new AbortController();
+    async function fetchDocuments() {
+      setIsLoading(true);
       try {
         const params = new URLSearchParams();
-        if (deferredQuery) {
-          params.set("q", deferredQuery);
-        }
-        if (libraryFilters.type !== "all") {
-          params.set("type", libraryFilters.type);
-        }
-        if (libraryFilters.status !== "all") {
-          params.set("status", libraryFilters.status);
-        }
-        if (libraryFilters.tag.trim()) {
-          params.set("tag", libraryFilters.tag.trim());
-        }
-        params.set("sort_by", libraryFilters.sortBy);
-        params.set("sort_order", libraryFilters.sortOrder);
-        if (libraryFilters.view === "archived") {
-          params.set("archived_only", "true");
-        }
+        if (filters.q.trim()) params.set("q", filters.q.trim());
+        if (filters.type !== "all") params.set("type", filters.type);
+        if (filters.status !== "all") params.set("status", filters.status);
+        if (filters.tag.trim()) params.set("tag", filters.tag.trim());
+        params.set("sort_by", filters.sortBy);
+        params.set("sort_order", filters.sortOrder);
+        if (filters.view === "archived") params.set("archived_only", "true");
 
-        const response = await fetch(`${API_BASE}/documents?${params.toString()}`, {
+        const res = await fetch(`${API_BASE}/documents?${params}`, {
           headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
+          signal: ctrl.signal,
         });
-        const data = response.ok ? await response.json() : [];
+        const data = res.ok ? await res.json() : [];
         setDocuments(Array.isArray(data) ? data : []);
-      } catch (error) {
-        if (error.name === "AbortError") {
-          return;
-        }
-        setLibraryStatus({
-          type: "error",
-          message: "Could not load the document library. Check that the backend is running.",
-        });
+      } catch (err) {
+        if (err.name !== "AbortError") showStatus("Could not load documents.", true);
       } finally {
-        if (!controller.signal.aborted) {
-          setIsLoadingLibrary(false);
-        }
+        if (!ctrl.signal.aborted) setIsLoading(false);
       }
     }
+    if (token) fetchDocuments();
+    return () => ctrl.abort();
+  }, [token, filters.q, filters.type, filters.status, filters.tag, filters.sortBy, filters.sortOrder, filters.view, refreshKey]);
 
-    if (token) {
-      loadDocuments();
-    }
-
-    return () => controller.abort();
-  }, [
-    token,
-    deferredQuery,
-    libraryFilters.type,
-    libraryFilters.status,
-    libraryFilters.tag,
-    libraryFilters.sortBy,
-    libraryFilters.sortOrder,
-    libraryFilters.view,
-    libraryRefreshKey,
-  ]);
-
+  // Sync per-document draft state when list changes
   useEffect(() => {
-    setMetadataDrafts((current) => {
+    setMetadataDrafts((prev) => {
       const next = {};
-      documents.forEach((document) => {
-        next[document.id] = current[document.id] || {
-          document_type: document.document_type || "resume",
-          status: document.status || "Draft",
-          tags: (document.tags || []).join(", "),
+      documents.forEach((doc) => {
+        next[doc.id] = prev[doc.id] ?? {
+          document_type: doc.document_type || "resume",
+          status: doc.status || "Draft",
+          tags: (doc.tags || []).join(", "),
         };
       });
       return next;
     });
-    setSelectedVersions((current) => {
-      const next = { ...current };
-      documents.forEach((document) => {
-        if (!next[document.id]) {
-          next[document.id] = document.current_version_id || "";
-        }
+    setSelectedVersions((prev) => {
+      const next = { ...prev };
+      documents.forEach((doc) => {
+        if (!next[doc.id]) next[doc.id] = doc.current_version_id || "";
       });
       return next;
     });
   }, [documents]);
 
-  const handleManualChange = (event) => {
-    const { name, value } = event.target;
-    setManualContext((current) => ({ ...current, [name]: value }));
-  };
+  // ── Upload document ──────────────────────────────────────────────────────────
+  async function handleUpload(e) {
+    e.preventDefault();
+    if (!uploadFile) return showStatus("Choose a file before uploading.", true);
 
-  const handleGenerate = async () => {
-    setIsGenerating(true);
-    setStatus({ type: "", message: "" });
-    setDraftsByType((current) => ({ ...current, [documentType]: "" }));
-
-    const payload = mode === "tracked" ? { tracked_job_id: Number(selectedJobId) } : manualContext;
-    const endpoint = documentType === "resume" ? "resume-draft" : "cover-letter-draft";
-    const label = documentType === "resume" ? "Resume" : "Cover letter";
+    setIsWorking(true);
+    showStatus("");
+    const form = new FormData();
+    form.append("file", uploadFile);
+    form.append("title", uploadForm.title);
+    form.append("type", uploadForm.type);
+    form.append("status", uploadForm.status);
+    form.append("tags", uploadForm.tags);
+    form.append("version_notes", uploadForm.versionNotes);
+    if (uploadForm.jobId) form.append("job_id", uploadForm.jobId);
 
     try {
-      const response = await fetch(`${API_BASE}/documents/${endpoint}`, {
+      const res = await fetch(`${API_BASE}/documents/upload`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Upload failed.");
+      setUploadForm(DEFAULT_UPLOAD_FORM);
+      setUploadFile(null);
+      showStatus(data.message || "Document uploaded.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Upload failed.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
 
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Failed to generate draft.");
-      }
+  // ── Metadata ─────────────────────────────────────────────────────────────────
+  function handleMetadataChange(docId, field, value) {
+    setMetadataDrafts((prev) => ({ ...prev, [docId]: { ...(prev[docId] || {}), [field]: value } }));
+  }
 
-      setDraftsByType((current) => ({
-        ...current,
-        [documentType]: data.resume_draft || data.cover_letter_draft || "",
-      }));
-      setStatus({
-        type: "success",
-        message: `${label} draft generated for ${data.based_on_job.job_title || "your selected role"}.`,
+  async function handleSaveMetadata(docId) {
+    const draft = metadataDrafts[docId];
+    if (!draft) return;
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${docId}/metadata`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ document_type: draft.document_type, status: draft.status, tags: parseTags(draft.tags) }),
       });
-    } catch (error) {
-      setStatus({
-        type: "error",
-        message: error.message || `Failed to generate ${label.toLowerCase()} draft.`,
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not save metadata.");
+      showStatus(data.message || "Metadata saved.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Could not save metadata.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  // ── Rename ───────────────────────────────────────────────────────────────────
+  async function handleRename(doc) {
+    const newTitle = window.prompt("New document title:", doc.title || "");
+    if (!newTitle || newTitle.trim() === doc.title) return;
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${doc.id}/rename`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ title: newTitle.trim() }),
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Rename failed.");
+      showStatus(data.message || "Document renamed.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Rename failed.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  // ── Duplicate ────────────────────────────────────────────────────────────────
+  async function handleDuplicate(docId) {
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${docId}/duplicate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Duplicate failed.");
+      showStatus(data.message || "Document duplicated.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Duplicate failed.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  // ── Archive / Restore ────────────────────────────────────────────────────────
+  async function handleArchiveToggle(doc) {
+    const action = doc.is_archived ? "restore" : "archive";
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${doc.id}/${action}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not update archive status.");
+      showStatus(data.message || "Done.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Could not update archive status.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  // ── Download ─────────────────────────────────────────────────────────────────
+  async function handleDownload(docId, versionId) {
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const qs = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+      const res = await fetch(`${API_BASE}/documents/${docId}/download${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Download failed.");
+      triggerDownload(data.download_url, data.file_name);
+      showStatus("Download started.");
+    } catch (err) {
+      showStatus(err.message || "Download failed.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  // ── Version upload ───────────────────────────────────────────────────────────
+  async function handleUploadVersion(docId) {
+    const file = pendingVersionFiles[docId];
+    if (!file) return showStatus("Choose a file before uploading a new version.", true);
+    setIsWorking(true);
+    showStatus("");
+    const form = new FormData();
+    form.append("file", file);
+    form.append("notes", pendingVersionNotes[docId] || "Uploaded a new version");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${docId}/versions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Version upload failed.");
+      setPendingVersionFiles((prev) => ({ ...prev, [docId]: null }));
+      setPendingVersionNotes((prev) => ({ ...prev, [docId]: "" }));
+      showStatus(data.message || "Version uploaded.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Version upload failed.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  // ── Job linking ──────────────────────────────────────────────────────────────
+  async function handleLinkJob(docId) {
+    const jobId = pendingLinkJobs[docId];
+    if (!jobId) return;
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${docId}/link`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ job_id: Number(jobId) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not link document.");
+      setPendingLinkJobs((prev) => ({ ...prev, [docId]: "" }));
+      showStatus(data.message || "Document linked.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Could not link document.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleUnlinkJob(docId, jobId) {
+    setIsWorking(true);
+    showStatus("");
+    try {
+      const res = await fetch(`${API_BASE}/documents/${docId}/unlink`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ job_id: Number(jobId) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not unlink document.");
+      showStatus(data.message || "Document unlinked.");
+      refresh();
+    } catch (err) {
+      showStatus(err.message || "Could not unlink document.", true);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  function setFilter(field, value) {
+    setFilters((prev) => ({ ...prev, [field]: value }));
+  }
+
+  return (
+    <div style={{ display: "grid", gap: 20 }}>
+      <StatusBanner message={statusMsg} isError={statusError} />
+
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 340px) minmax(0, 1fr)", gap: 20, alignItems: "start" }}>
+
+        {/* Upload form */}
+        <form className="card" style={{ display: "grid", gap: 12 }} onSubmit={handleUpload}>
+          <div>
+            <h2 style={{ marginBottom: 6 }}>Upload To Library</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: 14 }}>
+              Upload resumes, cover letters, portfolios, and notes into your reusable library.
+            </p>
+          </div>
+
+          <label>
+            Title
+            <input
+              value={uploadForm.title}
+              onChange={(e) => setUploadForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Spring Resume v2"
+              required
+            />
+          </label>
+
+          <label>
+            Type
+            <select value={uploadForm.type} onChange={(e) => setUploadForm((p) => ({ ...p, type: e.target.value }))}>
+              {DOCUMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </label>
+
+          <label>
+            Status
+            <select value={uploadForm.status} onChange={(e) => setUploadForm((p) => ({ ...p, status: e.target.value }))}>
+              {DOCUMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+
+          <label>
+            Tags
+            <input
+              value={uploadForm.tags}
+              onChange={(e) => setUploadForm((p) => ({ ...p, tags: e.target.value }))}
+              placeholder="spring, backend, onsite"
+            />
+          </label>
+
+          <label>
+            Link To Job
+            <select value={uploadForm.jobId} onChange={(e) => setUploadForm((p) => ({ ...p, jobId: e.target.value }))}>
+              <option value="">No job link</option>
+              {jobs.map((job) => (
+                <option key={job.id} value={job.id}>{job.title} at {job.company}</option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Version Note
+            <input
+              value={uploadForm.versionNotes}
+              onChange={(e) => setUploadForm((p) => ({ ...p, versionNotes: e.target.value }))}
+              placeholder="Initial upload"
+            />
+          </label>
+
+          <label>
+            File
+            <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => setUploadFile(e.target.files?.[0] || null)} />
+          </label>
+
+          <button type="submit" disabled={isWorking}>{isWorking ? "Uploading..." : "Upload Document"}</button>
+        </form>
+
+        {/* Filters + results */}
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="card" style={{ display: "grid", gap: 12 }}>
+            <h2 style={{ marginBottom: 0 }}>Library Filters</h2>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+              <label>
+                Search
+                <input value={filters.q} onChange={(e) => setFilter("q", e.target.value)} placeholder="Title, company..." />
+              </label>
+              <label>
+                Type
+                <select value={filters.type} onChange={(e) => setFilter("type", e.target.value)}>
+                  <option value="all">All types</option>
+                  {DOCUMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </label>
+              <label>
+                Status
+                <select value={filters.status} onChange={(e) => setFilter("status", e.target.value)}>
+                  <option value="all">All statuses</option>
+                  {DOCUMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </label>
+              <label>
+                Tag
+                <input value={filters.tag} onChange={(e) => setFilter("tag", e.target.value)} placeholder="interview" />
+              </label>
+              <label>
+                Sort By
+                <select value={filters.sortBy} onChange={(e) => setFilter("sortBy", e.target.value)}>
+                  <option value="updated_at">Updated date</option>
+                  <option value="title">Title</option>
+                  <option value="status">Status</option>
+                  <option value="type">Type</option>
+                </select>
+              </label>
+              <label>
+                Order
+                <select value={filters.sortOrder} onChange={(e) => setFilter("sortOrder", e.target.value)}>
+                  <option value="desc">Newest first</option>
+                  <option value="asc">Oldest first</option>
+                </select>
+              </label>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button type="button" className={filters.view === "active" ? "" : "btn-secondary"} onClick={() => setFilter("view", "active")}>
+                Active Library
+              </button>
+              <button type="button" className={filters.view === "archived" ? "" : "btn-secondary"} onClick={() => setFilter("view", "archived")}>
+                Archived
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                Reset Filters
+              </button>
+            </div>
+          </div>
+
+          {isLoading ? (
+            <div className="card"><p style={{ color: "var(--text-muted)" }}>Loading your document library...</p></div>
+          ) : documents.length === 0 ? (
+            <div className="card">
+              <p style={{ color: "var(--text-muted)" }}>
+                {filters.view === "archived" ? "No archived documents." : "No documents match your current filters."}
+              </p>
+            </div>
+          ) : (
+            documents.map((doc) => (
+              <DocumentCard
+                key={doc.id}
+                doc={doc}
+                jobsById={jobsById}
+                metadataDraft={metadataDrafts[doc.id]}
+                selectedVersionId={selectedVersions[doc.id]}
+                pendingLinkJobId={pendingLinkJobs[doc.id]}
+                pendingVersionNotes={pendingVersionNotes[doc.id]}
+                onMetadataChange={handleMetadataChange}
+                onSaveMetadata={handleSaveMetadata}
+                onSelectVersion={(id, vid) => setSelectedVersions((p) => ({ ...p, [id]: vid }))}
+                onDownload={handleDownload}
+                onRename={handleRename}
+                onDuplicate={handleDuplicate}
+                onArchiveToggle={handleArchiveToggle}
+                onVersionFileChange={(id, f) => setPendingVersionFiles((p) => ({ ...p, [id]: f }))}
+                onVersionNotesChange={(id, v) => setPendingVersionNotes((p) => ({ ...p, [id]: v }))}
+                onUploadVersion={handleUploadVersion}
+                onLinkJobChange={(id, v) => setPendingLinkJobs((p) => ({ ...p, [id]: v }))}
+                onLinkJob={handleLinkJob}
+                onUnlinkJob={handleUnlinkJob}
+                isWorking={isWorking}
+              />
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── AI Studio Tab ────────────────────────────────────────────────────────────
+
+function StudioTab({ token, jobs, profile, onSaved }) {
+  const navigate = useNavigate();
+  const [docType, setDocType] = useState("resume");
+  const [mode, setMode] = useState(jobs.length > 0 ? "tracked" : "manual");
+  const [selectedJobId, setSelectedJobId] = useState(jobs[0]?.id ? String(jobs[0].id) : "");
+  const [manualCtx, setManualCtx] = useState(DEFAULT_MANUAL_CONTEXT);
+  const [draft, setDraft] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isImproving, setIsImproving] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [activeAction, setActiveAction] = useState("");
+  const [statusMsg, setStatusMsg] = useState("");
+  const [statusError, setStatusError] = useState(false);
+
+  const isBusy = isGenerating || isImproving || isSaving;
+  const label = docType === "resume" ? "Resume" : "Cover Letter";
+  const profileStats = [
+    { label: "Skills", count: profile.skills?.length || 0 },
+    { label: "Experience", count: profile.experiences?.length || 0 },
+    { label: "Education", count: profile.educations?.length || 0 },
+  ];
+
+  function showStatus(message, isError = false) {
+    setStatusMsg(message);
+    setStatusError(isError);
+  }
+
+  const generateDisabled =
+    isBusy ||
+    (mode === "tracked" ? !selectedJobId : !manualCtx.job_title.trim() || !manualCtx.company.trim());
+
+  async function handleGenerate() {
+    setIsGenerating(true);
+    showStatus("");
+    setDraft("");
+    const body = mode === "tracked" ? { tracked_job_id: Number(selectedJobId) } : manualCtx;
+    const endpoint = docType === "resume" ? "resume-draft" : "cover-letter-draft";
+    try {
+      const res = await fetch(`${API_BASE}/documents/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Generation failed.");
+      setDraft(data.resume_draft || data.cover_letter_draft || "");
+      showStatus(`${label} draft generated.`);
+    } catch (err) {
+      showStatus(err.message || "Generation failed.", true);
     } finally {
       setIsGenerating(false);
     }
-  };
+  }
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(draftText);
-      setStatus({ type: "success", message: "Draft copied to your clipboard." });
-    } catch {
-      setStatus({ type: "error", message: "Copy failed. You can still select and copy the text manually." });
-    }
-  };
-
-  const handleDraftTextChange = (event) => {
-    const { value } = event.target;
-    setDraftsByType((current) => ({ ...current, [documentType]: value }));
-  };
-
-  const handleClearDraft = () => {
-    const label = documentType === "resume" ? "Resume" : "Cover Letter";
-    setDraftsByType((current) => ({ ...current, [documentType]: "" }));
-    setStatus({ type: "success", message: `${label} draft cleared.` });
-  };
-
-  const handleImproveDraft = async (action) => {
-    if (!draftText.trim()) {
-      setStatus({ type: "error", message: "Generate a draft before using improve actions." });
-      return;
-    }
-
+  async function handleImprove(action) {
+    if (!draft.trim()) return showStatus("Generate a draft first.", true);
     setIsImproving(true);
-    setActiveImproveAction(action);
-    setStatus({ type: "", message: "" });
-
-    const payload = {
-      document_type: documentType,
-      current_draft: draftText,
+    setActiveAction(action);
+    showStatus("");
+    const body = {
+      document_type: docType,
+      current_draft: draft,
       action,
-      ...(mode === "tracked" ? { tracked_job_id: Number(selectedJobId) } : manualContext),
+      ...(mode === "tracked" ? { tracked_job_id: Number(selectedJobId) } : manualCtx),
     };
-
     try {
-      const response = await fetch(`${API_BASE}/documents/improve-draft`, {
+      const res = await fetch(`${API_BASE}/documents/improve-draft`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
       });
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Failed to improve draft.");
-      }
-
-      setDraftsByType((current) => ({
-        ...current,
-        [documentType]: data.improved_draft || draftText,
-      }));
-      const actionLabels = {
-        rewrite: "rewritten",
-        professional: "made more professional",
-        shorten: "shortened",
-        expand: "expanded",
-      };
-      setStatus({ type: "success", message: `Draft successfully ${actionLabels[action] || "updated"}.` });
-    } catch (error) {
-      setStatus({ type: "error", message: error.message || "Failed to improve draft." });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Improvement failed.");
+      setDraft(data.improved_draft || draft);
+      const labels = { rewrite: "rewritten", professional: "made professional", shorten: "shortened", expand: "expanded" };
+      showStatus(`Draft ${labels[action] || "updated"}.`);
+    } catch (err) {
+      showStatus(err.message || "Improvement failed.", true);
     } finally {
       setIsImproving(false);
-      setActiveImproveAction("");
+      setActiveAction("");
     }
-  };
+  }
 
-  const handleSaveDraft = async () => {
-    if (!draftText.trim()) {
-      setStatus({ type: "error", message: "Generate a draft before saving it." });
-      return;
-    }
-
+  async function handleSave() {
+    if (!draft.trim()) return showStatus("Generate a draft before saving.", true);
     setIsSaving(true);
-    setStatus({ type: "", message: "" });
-
-    const payload = {
-      document_type: documentType,
-      current_draft: draftText,
-      ...(mode === "tracked" ? { tracked_job_id: Number(selectedJobId) } : manualContext),
+    showStatus("");
+    const body = {
+      document_type: docType,
+      current_draft: draft,
+      ...(mode === "tracked" ? { tracked_job_id: Number(selectedJobId) } : manualCtx),
     };
-
     try {
-      const response = await fetch(`${API_BASE}/documents/save-draft`, {
+      const res = await fetch(`${API_BASE}/documents/save-draft`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
       });
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.detail || "Failed to save draft.");
-      }
-
-      setStatus({
-        type: "success",
-        message: data.message || "Draft saved successfully.",
-      });
-      setActiveTab("library");
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setStatus({
-        type: "error",
-        message: error?.message === "Failed to fetch"
-          ? "Could not reach the save-draft endpoint. Restart the backend and verify the documents table is available."
-          : error.message || "Failed to save draft.",
-      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Save failed.");
+      showStatus(data.message || "Draft saved to library.");
+      onSaved();
+    } catch (err) {
+      showStatus(err.message || "Save failed.", true);
     } finally {
       setIsSaving(false);
     }
-  };
+  }
 
-  const handleDownloadPdf = () => {
-    if (!draftText.trim()) {
-      setStatus({ type: "error", message: "Generate a draft before downloading a PDF." });
-      return;
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(draft);
+      showStatus("Copied to clipboard.");
+    } catch {
+      showStatus("Copy failed — select and copy the text manually.", true);
     }
+  }
 
-    const printWindow = window.open("", "_blank", "width=900,height=1200");
-    if (!printWindow) {
-      setStatus({ type: "error", message: "Pop-up blocked. Allow pop-ups to download the PDF." });
-      return;
-    }
+  function handlePrint() {
+    if (!draft.trim()) return showStatus("Generate a draft first.", true);
+    const win = window.open("", "_blank", "width=900,height=1200");
+    if (!win) return showStatus("Pop-ups are blocked. Allow pop-ups to print.", true);
+    win.document.write(`<!DOCTYPE html><html><head><title>${label}</title>
+      <style>body{font-family:'Times New Roman',serif;margin:0;background:#f3f4f6}
+      .page{max-width:8.5in;margin:24px auto;background:#fff;padding:.7in;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+      pre{white-space:pre-wrap;word-wrap:break-word;font-size:12pt;line-height:1.45;margin:0;font-family:inherit}
+      @media print{body{background:#fff}.page{margin:0;max-width:none;box-shadow:none;padding:.5in}}</style>
+      </head><body><div class="page"><pre>${escapeHtml(draft)}</pre></div></body></html>`);
+    win.document.close();
+    win.focus();
+    win.print();
+  }
 
-    const escapedDraft = escapeHtml(draftText);
-    const title = documentType === "resume" ? "Resume Draft" : "Cover Letter Draft";
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html lang="en">
-        <head>
-          <meta charset="UTF-8" />
-          <title>${title}</title>
-          <style>
-            body {
-              font-family: "Times New Roman", Georgia, serif;
-              margin: 0;
-              background: #f3f4f6;
-              color: #111827;
-            }
-            .page {
-              max-width: 8.5in;
-              margin: 24px auto;
-              background: white;
-              padding: 0.7in;
-              box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-            }
-            pre {
-              white-space: pre-wrap;
-              word-wrap: break-word;
-              font-family: "Times New Roman", Georgia, serif;
-              font-size: 12pt;
-              line-height: 1.45;
-              margin: 0;
-            }
-            @media print {
-              body {
-                background: white;
-              }
-              .page {
-                margin: 0;
-                max-width: none;
-                box-shadow: none;
-                padding: 0.5in;
-              }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="page">
-            <pre>${escapedDraft}</pre>
+  return (
+    <div style={{ display: "grid", gap: 20 }}>
+      <StatusBanner message={statusMsg} isError={statusError} />
+
+      <div className="card" style={{ display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }}>
+        <div style={{ padding: "20px 20px 0", display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <h2 style={{ marginBottom: 6 }}>AI Draft Studio</h2>
+            <p style={{ color: "var(--text-muted)", fontSize: 14, marginBottom: 0 }}>
+              Generate tailored {label.toLowerCase()} drafts from your profile and a saved or pasted job.
+            </p>
           </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-    printWindow.focus();
-    printWindow.print();
-  };
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className={docType === "resume" ? "" : "btn-secondary"} onClick={() => setDocType("resume")} disabled={isBusy}>
+              Resume Draft
+            </button>
+            <button type="button" className={docType === "cover_letter" ? "" : "btn-secondary"} onClick={() => setDocType("cover_letter")} disabled={isBusy}>
+              Cover Letter Draft
+            </button>
+          </div>
+        </div>
 
-  const updateLibraryFilter = (field, value) => {
-    setLibraryFilters((current) => ({ ...current, [field]: value }));
-  };
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 380px) minmax(0, 1fr)", gap: 20, padding: 20 }}>
+          {/* Left panel */}
+          <div style={{ display: "grid", gap: 20 }}>
+            {/* Profile readiness */}
+            <div className="card" style={{ display: "grid", gap: 12 }}>
+              <div>
+                <h2 style={{ marginBottom: 6 }}>Profile Readiness</h2>
+                <p style={{ color: "var(--text-muted)", fontSize: 14 }}>
+                  The AI works best when your profile has skills, experience, and education filled in.
+                </p>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+                {profileStats.map((s) => (
+                  <div key={s.label} className="document-stat-card">
+                    <div style={{ color: "var(--text-muted)", fontSize: 13 }}>{s.label}</div>
+                    <div style={{ fontSize: 24, fontWeight: 700, color: "var(--text-strong)" }}>{s.count}</div>
+                  </div>
+                ))}
+              </div>
+              <button type="button" className="btn-secondary" onClick={() => navigate("/profile")}>Update Profile</button>
+            </div>
 
-  const handleUploadFormChange = (field, value) => {
-    setUploadForm((current) => ({ ...current, [field]: value }));
-  };
+            {/* Job context */}
+            <div className="card" style={{ display: "grid", gap: 12 }}>
+              <div>
+                <h2 style={{ marginBottom: 6 }}>Job Context</h2>
+                <p style={{ color: "var(--text-muted)", fontSize: 14 }}>
+                  Pick a tracked job or paste details for a role you have not saved yet.
+                </p>
+              </div>
 
-  const handleUploadDocument = async (event) => {
-    event.preventDefault();
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className={mode === "tracked" ? "" : "btn-secondary"} onClick={() => setMode("tracked")} disabled={jobs.length === 0 || isBusy}>
+                  Tracked Job
+                </button>
+                <button type="button" className={mode === "manual" ? "" : "btn-secondary"} onClick={() => setMode("manual")} disabled={isBusy}>
+                  Paste Details
+                </button>
+              </div>
 
-    if (!uploadFile) {
-      setLibraryStatus({ type: "error", message: "Choose a file before uploading." });
-      return;
-    }
+              {mode === "tracked" ? (
+                <label>
+                  Saved Job
+                  <select value={selectedJobId} onChange={(e) => setSelectedJobId(e.target.value)}>
+                    {jobs.length === 0 ? (
+                      <option value="">No saved jobs</option>
+                    ) : (
+                      jobs.map((j) => <option key={j.id} value={j.id}>{j.title} at {j.company}</option>)
+                    )}
+                  </select>
+                </label>
+              ) : (
+                <div style={{ display: "grid", gap: 10 }}>
+                  {[["job_title", "Job Title"], ["company", "Company"], ["location", "Location"]].map(([name, lbl]) => (
+                    <label key={name}>
+                      {lbl}
+                      <input name={name} value={manualCtx[name]} onChange={(e) => setManualCtx((p) => ({ ...p, [name]: e.target.value }))} />
+                    </label>
+                  ))}
+                  {[["description", "Job Description"], ["requirements", "Requirements"], ["additional_context", "Additional Context"]].map(([name, lbl]) => (
+                    <label key={name}>
+                      {lbl}
+                      <textarea name={name} rows={3} value={manualCtx[name]} onChange={(e) => setManualCtx((p) => ({ ...p, [name]: e.target.value }))} />
+                    </label>
+                  ))}
+                </div>
+              )}
 
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
+              <button type="button" onClick={handleGenerate} disabled={generateDisabled}>
+                {isGenerating ? "Generating..." : `Generate ${label}`}
+              </button>
+            </div>
+          </div>
 
-    const formData = new FormData();
-    formData.append("file", uploadFile);
-    formData.append("title", uploadForm.title);
-    formData.append("type", uploadForm.type);
-    formData.append("status", uploadForm.status);
-    formData.append("tags", uploadForm.tags);
-    formData.append("version_notes", uploadForm.versionNotes);
-    if (uploadForm.jobId) {
-      formData.append("job_id", uploadForm.jobId);
-    }
+          {/* Right panel — workspace */}
+          <div className="card" style={{ display: "grid", gap: 14 }}>
+            <div>
+              <h2 style={{ marginBottom: 6 }}>{label} Workspace</h2>
+              <p style={{ color: "var(--text-muted)", fontSize: 14 }}>
+                Edit the draft below, then export or save it to your library.
+              </p>
+            </div>
 
-    try {
-      const response = await fetch(`${API_BASE}/documents/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Upload failed.");
-      }
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              rows={22}
+              placeholder={`Your ${label.toLowerCase()} draft will appear here.`}
+              style={{ resize: "vertical" }}
+            />
 
-      setUploadForm(EMPTY_UPLOAD_FORM);
-      setUploadFile(null);
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document uploaded successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Upload failed.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {[
+                { action: "rewrite", label: "Rewrite" },
+                { action: "professional", label: "Professional" },
+                { action: "shorten", label: "Shorten" },
+                { action: "expand", label: "Expand" },
+              ].map(({ action, label: btnLabel }) => (
+                <button key={action} type="button" className="btn-secondary" onClick={() => handleImprove(action)} disabled={isBusy}>
+                  {isImproving && activeAction === action ? `${btnLabel}ing...` : btnLabel}
+                </button>
+              ))}
+            </div>
 
-  const handleMetadataChange = (documentId, field, value) => {
-    setMetadataDrafts((current) => ({
-      ...current,
-      [documentId]: {
-        ...(current[documentId] || {}),
-        [field]: value,
-      },
-    }));
-  };
-
-  const handleSaveMetadata = async (documentId) => {
-    const draft = metadataDrafts[documentId];
-    if (!draft) {
-      return;
-    }
-
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    try {
-      const response = await fetch(`${API_BASE}/documents/${documentId}/metadata`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          document_type: draft.document_type,
-          status: draft.status,
-          tags: normalizeTagsInput(draft.tags || ""),
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Could not save document metadata.");
-      }
-
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document metadata updated.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Could not save document metadata.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleRenameDocument = async (document) => {
-    const nextTitle = window.prompt("Rename document", document.title || "");
-    if (!nextTitle || nextTitle.trim() === document.title) {
-      return;
-    }
-
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    try {
-      const response = await fetch(`${API_BASE}/documents/${document.id}/rename`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ title: nextTitle.trim() }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Rename failed.");
-      }
-
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document renamed successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Rename failed.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleDuplicateDocument = async (documentId) => {
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-    try {
-      const response = await fetch(`${API_BASE}/documents/${documentId}/duplicate`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Duplicate failed.");
-      }
-
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document duplicated successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Duplicate failed.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleArchiveToggle = async (document) => {
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    try {
-      const action = document.is_archived ? "restore" : "archive";
-      const response = await fetch(`${API_BASE}/documents/${document.id}/${action}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Could not update archive status.");
-      }
-
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document updated successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Could not update archive status.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleSelectVersion = (documentId, versionId) => {
-    setSelectedVersions((current) => ({ ...current, [documentId]: versionId }));
-  };
-
-  const handleDownloadDocument = async (documentId, versionId) => {
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    try {
-      const params = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
-      const response = await fetch(`${API_BASE}/documents/${documentId}/download${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Download failed.");
-      }
-
-      triggerDownload(data.download_url, data.file_name);
-      setLibraryStatus({
-        type: "success",
-        message: "Download started.",
-      });
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Download failed.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleVersionFileChange = (documentId, file) => {
-    setPendingVersionFiles((current) => ({ ...current, [documentId]: file }));
-  };
-
-  const handleVersionNotesChange = (documentId, value) => {
-    setPendingVersionNotes((current) => ({ ...current, [documentId]: value }));
-  };
-
-  const handleUploadVersion = async (documentId) => {
-    const file = pendingVersionFiles[documentId];
-    if (!file) {
-      setLibraryStatus({ type: "error", message: "Choose a file before uploading a new version." });
-      return;
-    }
-
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("notes", pendingVersionNotes[documentId] || "Uploaded a new version");
-
-    try {
-      const response = await fetch(`${API_BASE}/documents/${documentId}/versions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Could not upload the new version.");
-      }
-
-      setPendingVersionFiles((current) => ({ ...current, [documentId]: null }));
-      setPendingVersionNotes((current) => ({ ...current, [documentId]: "" }));
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Version uploaded successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Could not upload the new version.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleLinkJobChange = (documentId, value) => {
-    setPendingLinkJobs((current) => ({ ...current, [documentId]: value }));
-  };
-
-  const handleLinkJob = async (documentId) => {
-    const jobId = pendingLinkJobs[documentId];
-    if (!jobId) {
-      return;
-    }
-
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    try {
-      const response = await fetch(`${API_BASE}/documents/${documentId}/link`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ job_id: Number(jobId) }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Could not link the document to this job.");
-      }
-
-      setPendingLinkJobs((current) => ({ ...current, [documentId]: "" }));
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document linked successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Could not link the document to this job.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const handleUnlinkJob = async (documentId, jobId) => {
-    setIsLibraryWorking(true);
-    setLibraryStatus({ type: "", message: "" });
-
-    try {
-      const response = await fetch(`${API_BASE}/documents/${documentId}/unlink`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ job_id: Number(jobId) }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.detail || "Could not unlink the document.");
-      }
-
-      setLibraryStatus({
-        type: "success",
-        message: data.message || "Document unlinked successfully.",
-      });
-      setLibraryRefreshKey((current) => current + 1);
-    } catch (error) {
-      setLibraryStatus({
-        type: "error",
-        message: error.message || "Could not unlink the document.",
-      });
-    } finally {
-      setIsLibraryWorking(false);
-    }
-  };
-
-  const generateDisabled = isBusy || (
-    mode === "tracked"
-      ? !selectedJobId
-      : !manualContext.job_title.trim() || !manualContext.company.trim()
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button type="button" className="btn-secondary" onClick={handleCopy} disabled={isBusy || !draft.trim()}>Copy</button>
+              <button type="button" className="btn-secondary" onClick={() => setDraft("")} disabled={isBusy || !draft.trim()}>Clear</button>
+              <button type="button" className="btn-secondary" onClick={handlePrint} disabled={isBusy || !draft.trim()}>Print / PDF</button>
+              <button type="button" onClick={handleSave} disabled={isBusy || !draft.trim()}>
+                {isSaving ? "Saving..." : "Save To Library"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
-  const documentLabel = documentType === "resume" ? "Resume" : "Cover Letter";
+}
+
+// ─── Page root ────────────────────────────────────────────────────────────────
+
+export default function Documents() {
+  const { token } = useAuth();
+  const [activeTab, setActiveTab] = useState("library");
+  const [jobs, setJobs] = useState([]);
+  const [profile, setProfile] = useState({ skills: [], experiences: [], educations: [] });
+  const [libraryKey, setLibraryKey] = useState(0);
+
+  const jobsById = useMemo(
+    () => jobs.reduce((acc, j) => { acc[j.id] = j; return acc; }, {}),
+    [jobs]
+  );
+
+  // Load profile and jobs once on mount
+  useEffect(() => {
+    if (!token) return;
+    const ctrl = new AbortController();
+    async function load() {
+      try {
+        const [pRes, jRes] = await Promise.all([
+          fetch(`${API_BASE}/profile`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal }),
+          fetch(`${API_BASE}/jobs`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal }),
+        ]);
+        const pData = pRes.ok ? await pRes.json() : {};
+        const jData = jRes.ok ? await jRes.json() : [];
+        setProfile({
+          skills: Array.isArray(pData.skills) ? pData.skills : [],
+          experiences: Array.isArray(pData.experiences) ? pData.experiences : [],
+          educations: Array.isArray(pData.educations) ? pData.educations : [],
+        });
+        setJobs(Array.isArray(jData) ? jData : []);
+      } catch (err) {
+        if (err.name !== "AbortError") console.error("Failed to load context:", err);
+      }
+    }
+    load();
+    return () => ctrl.abort();
+  }, [token]);
+
+  function handleDraftSaved() {
+    setActiveTab("library");
+    setLibraryKey((k) => k + 1);
+  }
 
   return (
     <PageShell
       title="Documents"
-      subtitle="Manage your global document library, link artifacts to jobs, and generate fresh drafts from your saved profile."
+      subtitle="Manage your document library, track versions, link artifacts to jobs, and generate AI drafts."
       maxWidth="1200px"
     >
-      <div style={{ display: "grid", gap: "20px" }}>
-        <div
-          className="card"
-          style={{
-            display: "flex",
-            gap: "10px",
-            justifyContent: "center",
-            flexWrap: "wrap",
-          }}
-          role="tablist"
-          aria-label="Document workspace mode"
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab("library")}
-            className={activeTab === "library" ? "" : "btn-secondary"}
-            aria-pressed={activeTab === "library"}
-          >
+      <div style={{ display: "grid", gap: 20 }}>
+        {/* Tab switcher */}
+        <div className="card" style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }} role="tablist">
+          <button type="button" className={activeTab === "library" ? "" : "btn-secondary"} onClick={() => setActiveTab("library")} aria-pressed={activeTab === "library"}>
             Library
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("studio")}
-            className={activeTab === "studio" ? "" : "btn-secondary"}
-            aria-pressed={activeTab === "studio"}
-          >
+          <button type="button" className={activeTab === "studio" ? "" : "btn-secondary"} onClick={() => setActiveTab("studio")} aria-pressed={activeTab === "studio"}>
             AI Draft Studio
           </button>
         </div>
 
         {activeTab === "library" ? (
-          <>
-            <StatusBanner status={libraryStatus} statusId={libraryStatusId} />
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "minmax(280px, 360px) minmax(0, 1fr)",
-                gap: "20px",
-                alignItems: "start",
-              }}
-            >
-              <form className="card" style={{ display: "grid", gap: "12px" }} onSubmit={handleUploadDocument}>
-                <div>
-                  <h2 style={{ marginBottom: "6px" }}>Upload To Library</h2>
-                  <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                    Upload resumes, cover letters, portfolios, and notes into one reusable library.
-                  </p>
-                </div>
-
-                <label>
-                  Title
-                  <input
-                    value={uploadForm.title}
-                    onChange={(event) => handleUploadFormChange("title", event.target.value)}
-                    placeholder="Spring Resume Final"
-                    required
-                  />
-                </label>
-
-                <label>
-                  Type
-                  <select
-                    value={uploadForm.type}
-                    onChange={(event) => handleUploadFormChange("type", event.target.value)}
-                  >
-                    <option value="resume">Resume</option>
-                    <option value="cover_letter">Cover Letter</option>
-                    <option value="portfolio">Portfolio</option>
-                    <option value="certificate">Certificate</option>
-                    <option value="notes">Notes</option>
-                  </select>
-                </label>
-
-                <label>
-                  Status
-                  <select
-                    value={uploadForm.status}
-                    onChange={(event) => handleUploadFormChange("status", event.target.value)}
-                  >
-                    <option value="Draft">Draft</option>
-                    <option value="Ready">Ready</option>
-                    <option value="Submitted">Submitted</option>
-                    <option value="Reference">Reference</option>
-                  </select>
-                </label>
-
-                <label>
-                  Tags
-                  <input
-                    value={uploadForm.tags}
-                    onChange={(event) => handleUploadFormChange("tags", event.target.value)}
-                    placeholder="spring, onsite, backend"
-                  />
-                </label>
-
-                <label>
-                  Link To Job
-                  <select
-                    value={uploadForm.jobId}
-                    onChange={(event) => handleUploadFormChange("jobId", event.target.value)}
-                  >
-                    <option value="">No job link yet</option>
-                    {jobs.map((job) => (
-                      <option key={job.id} value={job.id}>
-                        {job.title} at {job.company}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Version Note
-                  <input
-                    value={uploadForm.versionNotes}
-                    onChange={(event) => handleUploadFormChange("versionNotes", event.target.value)}
-                    placeholder="Initial upload"
-                  />
-                </label>
-
-                <label>
-                  File
-                  <input
-                    type="file"
-                    accept=".pdf,.docx,.txt"
-                    onChange={(event) => setUploadFile(event.target.files?.[0] || null)}
-                  />
-                </label>
-
-                <button type="submit" disabled={isLibraryWorking}>
-                  {isLibraryWorking ? "Uploading..." : "Upload Document"}
-                </button>
-              </form>
-
-              <div style={{ display: "grid", gap: "16px" }}>
-                <div className="card" style={{ display: "grid", gap: "12px" }}>
-                  <div>
-                    <h2 style={{ marginBottom: "6px" }}>Library Filters</h2>
-                    <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                      Filter by type, status, tag, and updated date so you can pull the right artifact quickly.
-                    </p>
-                  </div>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-                      gap: "12px",
-                    }}
-                  >
-                    <label>
-                      Search
-                      <input
-                        value={libraryFilters.q}
-                        onChange={(event) => updateLibraryFilter("q", event.target.value)}
-                        placeholder="Title, company, or job"
-                      />
-                    </label>
-                    <label>
-                      Type
-                      <select
-                        value={libraryFilters.type}
-                        onChange={(event) => updateLibraryFilter("type", event.target.value)}
-                      >
-                        <option value="all">All types</option>
-                        <option value="resume">Resume</option>
-                        <option value="cover_letter">Cover Letter</option>
-                        <option value="portfolio">Portfolio</option>
-                        <option value="certificate">Certificate</option>
-                        <option value="notes">Notes</option>
-                      </select>
-                    </label>
-                    <label>
-                      Status
-                      <select
-                        value={libraryFilters.status}
-                        onChange={(event) => updateLibraryFilter("status", event.target.value)}
-                      >
-                        <option value="all">All statuses</option>
-                        <option value="Draft">Draft</option>
-                        <option value="Ready">Ready</option>
-                        <option value="Submitted">Submitted</option>
-                        <option value="Reference">Reference</option>
-                      </select>
-                    </label>
-                    <label>
-                      Tag
-                      <input
-                        value={libraryFilters.tag}
-                        onChange={(event) => updateLibraryFilter("tag", event.target.value)}
-                        placeholder="interview"
-                      />
-                    </label>
-                    <label>
-                      Sort By
-                      <select
-                        value={libraryFilters.sortBy}
-                        onChange={(event) => updateLibraryFilter("sortBy", event.target.value)}
-                      >
-                        <option value="updated_at">Updated date</option>
-                        <option value="title">Title</option>
-                        <option value="status">Status</option>
-                        <option value="type">Type</option>
-                      </select>
-                    </label>
-                    <label>
-                      Order
-                      <select
-                        value={libraryFilters.sortOrder}
-                        onChange={(event) => updateLibraryFilter("sortOrder", event.target.value)}
-                      >
-                        <option value="desc">Newest first</option>
-                        <option value="asc">Oldest first</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className={libraryFilters.view === "active" ? "" : "btn-secondary"}
-                      onClick={() => updateLibraryFilter("view", "active")}
-                    >
-                      Active Library
-                    </button>
-                    <button
-                      type="button"
-                      className={libraryFilters.view === "archived" ? "" : "btn-secondary"}
-                      onClick={() => updateLibraryFilter("view", "archived")}
-                    >
-                      Archived Library
-                    </button>
-                    <button type="button" className="btn-secondary" onClick={() => setLibraryFilters(EMPTY_LIBRARY_FILTERS)}>
-                      Reset Filters
-                    </button>
-                  </div>
-                </div>
-
-                {isLoadingLibrary ? (
-                  <div className="card">
-                    <p style={{ color: "var(--text-muted)" }}>Loading your document library...</p>
-                  </div>
-                ) : documents.length === 0 ? (
-                  <div className="card">
-                    <p style={{ color: "var(--text-muted)" }}>
-                      {libraryFilters.view === "archived"
-                        ? "No archived documents yet."
-                        : "No documents match your current filters."}
-                    </p>
-                  </div>
-                ) : (
-                  documents.map((document) => (
-                    <LibraryCard
-                      key={document.id}
-                      document={document}
-                      jobsById={jobsById}
-                      metadataDraft={metadataDrafts[document.id]}
-                      selectedVersionId={selectedVersions[document.id]}
-                      selectedLinkJobId={pendingLinkJobs[document.id]}
-                      pendingVersionNotes={pendingVersionNotes[document.id]}
-                      onMetadataChange={handleMetadataChange}
-                      onSaveMetadata={handleSaveMetadata}
-                      onSelectVersion={handleSelectVersion}
-                      onDownload={handleDownloadDocument}
-                      onRename={handleRenameDocument}
-                      onDuplicate={handleDuplicateDocument}
-                      onArchiveToggle={handleArchiveToggle}
-                      onVersionFileChange={handleVersionFileChange}
-                      onVersionNotesChange={handleVersionNotesChange}
-                      onUploadVersion={handleUploadVersion}
-                      onLinkJobChange={handleLinkJobChange}
-                      onLinkJob={handleLinkJob}
-                      onUnlinkJob={handleUnlinkJob}
-                      isWorking={isLibraryWorking}
-                    />
-                  ))
-                )}
-              </div>
-            </div>
-          </>
+          <LibraryTab key={libraryKey} token={token} jobs={jobs} jobsById={jobsById} />
         ) : (
-          <>
-            <StatusBanner status={status} statusId={statusId} />
-
-            <div className="card" style={{ display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }}>
-              <div className="document-preview-header">
-                <div className="document-preview-topline">
-                  <div>
-                    <h2 style={{ marginBottom: "6px" }}>{`AI ${documentLabel} Draft`}</h2>
-                    <p style={{ color: "var(--text-muted)", fontSize: "14px", marginBottom: 0 }}>
-                      {`Generate a tailored ${documentLabel.toLowerCase()} draft from your profile plus a saved job or pasted job context.`}
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className={documentType === "resume" ? "" : "btn-secondary"}
-                      onClick={() => setDocumentType("resume")}
-                      disabled={isBusy}
-                    >
-                      Resume Draft
-                    </button>
-                    <button
-                      type="button"
-                      className={documentType === "cover_letter" ? "" : "btn-secondary"}
-                      onClick={() => setDocumentType("cover_letter")}
-                      disabled={isBusy}
-                    >
-                      Cover Letter Draft
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(300px, 380px) minmax(0, 1fr)",
-                  gap: "20px",
-                  padding: "20px",
-                }}
-              >
-                <div style={{ display: "grid", gap: "20px" }}>
-                  <div className="card" style={{ display: "grid", gap: "12px" }}>
-                    <div>
-                      <h2 style={{ marginBottom: "6px" }}>Profile Readiness</h2>
-                      <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                        The generator works best when your profile has concrete skills, experience, and education details.
-                      </p>
-                    </div>
-                    <ProfileReadiness profile={profile} />
-                    <button type="button" className="btn-secondary" onClick={() => navigate("/profile")}>
-                      Update Profile
-                    </button>
-                  </div>
-
-                  <div className="card" style={{ display: "grid", gap: "12px" }}>
-                    <div>
-                      <h2 style={{ marginBottom: "6px" }}>Job Context</h2>
-                      <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                        Pick one of your tracked jobs or paste extra context for a role you have not saved yet.
-                      </p>
-                    </div>
-
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                      <button
-                        type="button"
-                        className={mode === "tracked" ? "" : "btn-secondary"}
-                        onClick={() => setMode("tracked")}
-                        disabled={jobs.length === 0 || isBusy}
-                      >
-                        Use Tracked Job
-                      </button>
-                      <button
-                        type="button"
-                        className={mode === "manual" ? "" : "btn-secondary"}
-                        onClick={() => setMode("manual")}
-                        disabled={isBusy}
-                      >
-                        Paste Job Details
-                      </button>
-                    </div>
-
-                    {isLoadingContext ? (
-                      <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>Loading your profile and jobs...</p>
-                    ) : mode === "tracked" ? (
-                      <div style={{ display: "grid", gap: "12px" }}>
-                        <label>
-                          Saved Job
-                          <select
-                            value={selectedJobId}
-                            onChange={(event) => setSelectedJobId(event.target.value)}
-                          >
-                            {jobs.length === 0 ? (
-                              <option value="">No saved jobs available</option>
-                            ) : (
-                              jobs.map((job) => (
-                                <option key={job.id} value={job.id}>
-                                  {job.title} at {job.company}
-                                </option>
-                              ))
-                            )}
-                          </select>
-                        </label>
-                        <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                          We’ll use the saved role title, company, location, and contact notes as job context.
-                        </p>
-                      </div>
-                    ) : (
-                      <div style={{ display: "grid", gap: "12px" }}>
-                        <label>
-                          Job Title
-                          <input name="job_title" value={manualContext.job_title} onChange={handleManualChange} />
-                        </label>
-                        <label>
-                          Company
-                          <input name="company" value={manualContext.company} onChange={handleManualChange} />
-                        </label>
-                        <label>
-                          Location
-                          <input name="location" value={manualContext.location} onChange={handleManualChange} />
-                        </label>
-                        <label>
-                          Description
-                          <textarea name="description" rows="4" value={manualContext.description} onChange={handleManualChange} />
-                        </label>
-                        <label>
-                          Requirements
-                          <textarea name="requirements" rows="4" value={manualContext.requirements} onChange={handleManualChange} />
-                        </label>
-                        <label>
-                          Additional Context
-                          <textarea name="additional_context" rows="4" value={manualContext.additional_context} onChange={handleManualChange} />
-                        </label>
-                      </div>
-                    )}
-
-                    <button type="button" onClick={handleGenerate} disabled={generateDisabled}>
-                      {isGenerating ? "Generating..." : `Generate ${documentLabel}`}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="card" style={{ display: "grid", gap: "14px" }}>
-                  <div>
-                    <h2 style={{ marginBottom: "6px" }}>{`${documentLabel} Workspace`}</h2>
-                    <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>
-                      Refine the draft, export it, or save it directly into your library.
-                    </p>
-                  </div>
-
-                  <textarea
-                    value={draftText}
-                    onChange={handleDraftTextChange}
-                    rows="24"
-                    placeholder={`Your ${documentLabel.toLowerCase()} draft will appear here.`}
-                    style={{ resize: "vertical" }}
-                  />
-
-                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                    <button type="button" className="btn-secondary" onClick={() => handleImproveDraft("rewrite")} disabled={isBusy}>
-                      {isImproving && activeImproveAction === "rewrite" ? "Rewriting..." : "Rewrite"}
-                    </button>
-                    <button type="button" className="btn-secondary" onClick={() => handleImproveDraft("professional")} disabled={isBusy}>
-                      {isImproving && activeImproveAction === "professional" ? "Refining..." : "Professional"}
-                    </button>
-                    <button type="button" className="btn-secondary" onClick={() => handleImproveDraft("shorten")} disabled={isBusy}>
-                      {isImproving && activeImproveAction === "shorten" ? "Shortening..." : "Shorten"}
-                    </button>
-                    <button type="button" className="btn-secondary" onClick={() => handleImproveDraft("expand")} disabled={isBusy}>
-                      {isImproving && activeImproveAction === "expand" ? "Expanding..." : "Expand"}
-                    </button>
-                  </div>
-
-                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                    <button type="button" className="btn-secondary" onClick={handleCopy} disabled={isBusy || !draftText.trim()}>
-                      Copy
-                    </button>
-                    <button type="button" className="btn-secondary" onClick={handleClearDraft} disabled={isBusy || !draftText.trim()}>
-                      Clear
-                    </button>
-                    <button type="button" className="btn-secondary" onClick={handleDownloadPdf} disabled={isBusy || !draftText.trim()}>
-                      Print / PDF
-                    </button>
-                    <button type="button" onClick={handleSaveDraft} disabled={isBusy || !draftText.trim()}>
-                      {isSaving ? "Saving..." : "Save To Library"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </>
+          <StudioTab token={token} jobs={jobs} profile={profile} onSaved={handleDraftSaved} />
         )}
       </div>
     </PageShell>
